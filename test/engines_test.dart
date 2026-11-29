@@ -9,8 +9,10 @@ import 'package:agrisense/core/logic/saturation_engine.dart';
 import 'package:agrisense/core/logic/suitability_engine.dart';
 import 'package:agrisense/data/agronomy_dataset.dart';
 import 'package:agrisense/data/market_dataset.dart';
+import 'package:agrisense/models/bagsakan.dart';
 import 'package:agrisense/models/crop_declaration.dart';
 import 'package:agrisense/models/enums.dart';
+import 'package:agrisense/models/production_report.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Loads the bundled JSON assets straight off disk, so these tests exercise the
@@ -197,6 +199,77 @@ void main() {
       ]);
       expect(byBarangay['Igpaho']!['ampalaya'], 5.0);
       expect(byBarangay['Male']!['okra'], 1.0);
+    });
+
+    test(
+        'infers expected bagsakan from previous harvest and computes per-bagsakan supply vs demand',
+        () {
+      const bagsakans = [
+        Bagsakan(
+          id: 'b-tubungan',
+          name: 'Tubungan Municipal Bagsakan',
+          barangay: 'Zone I (Poblacion)',
+          capacityTons: 50,
+          cropDemandTons: {'ampalaya': 10, 'tomato': 15},
+        ),
+        Bagsakan(
+          id: 'b-guimbal',
+          name: 'Guimbal Trading Post',
+          barangay: 'Zone I (Poblacion)',
+          capacityTons: 40,
+          cropDemandTons: {'ampalaya': 12, 'tomato': 10},
+        ),
+      ];
+
+      final pastReport = ProductionReport(
+        id: 'rep-1',
+        declarationId: 'decl-past',
+        farmerId: 'f1',
+        actualYieldKg: 4000,
+        actualPricePerKg: 40,
+        harvestedOn: DateTime.now().subtract(const Duration(days: 20)),
+        soldToChannel: SalesChannel.bagsakan,
+        bagsakanId: 'b-guimbal',
+        buyerName: 'Guimbal Trading Post',
+      );
+
+      final inferred = SaturationEngine.expectedBagsakanIdForFarmer(
+        farmerId: 'f1',
+        bagsakans: bagsakans,
+        reports: [pastReport],
+      );
+      expect(inferred, 'b-guimbal');
+
+      // Active declaration by f1 without explicit bagsakanId projects onto b-guimbal.
+      final activeDecl =
+          _declaration(id: 'd-next', cropId: 'ampalaya', yieldKg: 15000);
+      final pastDecl = _declaration(
+        id: 'decl-past',
+        cropId: 'tomato',
+        yieldKg: 4000,
+        status: DeclarationStatus.harvested,
+      );
+
+      final summaries = SaturationEngine.forBagsakans(
+        bagsakans: bagsakans,
+        declarations: [activeDecl, pastDecl],
+        reports: [pastReport],
+      );
+
+      final guimbal =
+          summaries.firstWhere((s) => s.bagsakan.id == 'b-guimbal');
+      // 15 tons expected supply vs 12 tons demand -> oversupplied (index = 1.25)
+      final ampalayaAtGuimbal = guimbal.forCrop('ampalaya')!;
+      expect(ampalayaAtGuimbal.expectedSupplyTons, 15.0);
+      expect(ampalayaAtGuimbal.demandTons, 12.0);
+      expect(ampalayaAtGuimbal.level, SaturationLevel.high);
+
+      // Tomato has 0 standing supply vs 10 tons demand -> low supply (good to plant)
+      // and 4 tons recorded past delivery.
+      final tomatoAtGuimbal = guimbal.forCrop('tomato')!;
+      expect(tomatoAtGuimbal.expectedSupplyTons, 0.0);
+      expect(tomatoAtGuimbal.deliveredSupplyTons, 4.0);
+      expect(tomatoAtGuimbal.level, SaturationLevel.low);
     });
   });
 

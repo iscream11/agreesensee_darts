@@ -88,6 +88,21 @@ create table if not exists public.cooperatives (
   created_at              timestamptz not null default now()
 );
 
+-- Bagsakan / trading posts (registered by Technicians / MAO from farmer interviews)
+create table if not exists public.bagsakans (
+  id                uuid primary key default gen_random_uuid(),
+  name              text not null,
+  barangay          text not null,
+  contact_person    text,
+  contact_number    text,
+  capacity_tons     numeric not null default 50,
+  crop_demand_tons  jsonb not null default '{}'::jsonb,
+  created_by        uuid,
+  notes             text,
+  created_at        timestamptz not null default now()
+);
+create index if not exists bagsakans_barangay_idx on public.bagsakans(barangay);
+
 -- User accounts (replaces auth.users + profiles; password stored as plain text
 -- for thesis-project simplicity). Email is the login identifier.
 create table if not exists public.profiles (
@@ -112,6 +127,7 @@ create table if not exists public.profiles (
   verification    account_verification not null default 'unverified',
   verified_by     uuid references public.profiles(id),
   verified_at     timestamptz,
+  default_bagsakan_id uuid references public.bagsakans(id) on delete set null,
   created_at      timestamptz not null default now()
 );
 create unique index if not exists profiles_email_uidx on public.profiles(lower(email));
@@ -175,6 +191,10 @@ create table if not exists public.crop_declarations (
   -- The verdict the app showed before the farmer committed, so the study can
   -- report whether advice was followed: low | caution | high.
   risk_at_declaration    text,
+  -- Expected drop-off bagsakan (inferred from farmer's previous harvest drop-off
+  -- or selected during declaration) and technician/MAO who encoded it if any.
+  bagsakan_id            uuid references public.bagsakans(id) on delete set null,
+  recorded_by            uuid,
   notes                  text,
   reviewer_note          text,
   created_at             timestamptz not null default now(),
@@ -184,6 +204,7 @@ create index if not exists decl_farmer_idx   on public.crop_declarations(farmer_
 create index if not exists decl_crop_idx      on public.crop_declarations(crop_id);
 create index if not exists decl_barangay_idx  on public.crop_declarations(barangay);
 create index if not exists decl_status_idx    on public.crop_declarations(status);
+create index if not exists decl_bagsakan_idx  on public.crop_declarations(bagsakan_id);
 
 -- Validation audit trail (web portal) -----------------------------------------
 -- RETIRED. The BAW -> Technician -> MAO approval chain was removed: the MAO has
@@ -233,6 +254,8 @@ create table if not exists public.production_reports (
   -- the supply went, which is the gap the MAO portal has to close.
   sold_to_channel     sales_channel not null default 'bagsakan',
   buyer_name          text,
+  bagsakan_id         uuid references public.bagsakans(id) on delete set null,
+  recorded_by         uuid,
   notes               text,
   created_at          timestamptz not null default now()
 );
@@ -240,6 +263,8 @@ create unique index if not exists prod_decl_uidx
   on public.production_reports(declaration_id);
 create index if not exists production_channel_idx
   on public.production_reports(sold_to_channel);
+create index if not exists production_bagsakan_idx
+  on public.production_reports(bagsakan_id);
 
 -- Digital logbook & incident reporting (Objective 4) --------------------------
 create table if not exists public.logbook_entries (
@@ -410,6 +435,7 @@ create trigger decl_touch before update on public.crop_declarations
 -- Row Level Security — DISABLED (custom auth, thesis project)
 -- =============================================================================
 alter table public.cooperatives        disable row level security;
+alter table public.bagsakans           disable row level security;
 alter table public.profiles            disable row level security;
 alter table public.farms               disable row level security;
 alter table public.crops               disable row level security;

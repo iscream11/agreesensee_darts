@@ -25,6 +25,7 @@ class Profile extends Equatable {
     this.verification = AccountVerification.unverified,
     this.verifiedBy,
     this.verifiedAt,
+    this.defaultBagsakanId,
     this.createdAt,
   });
 
@@ -57,6 +58,10 @@ class Profile extends Equatable {
   /// account against the roster.
   final String? verifiedBy;
   final DateTime? verifiedAt;
+
+  /// Default / last-used Bagsakan (trading post) recorded from farmer interview
+  /// or recent harvest drop-off.
+  final String? defaultBagsakanId;
   final DateTime? createdAt;
 
   factory Profile.fromMap(Map<String, dynamic> map) {
@@ -92,6 +97,7 @@ class Profile extends Equatable {
           AccountVerification.fromWire(asStringOrNull(map['verification'])),
       verifiedBy: asStringOrNull(map['verified_by']),
       verifiedAt: asDate(map['verified_at']),
+      defaultBagsakanId: asStringOrNull(map['default_bagsakan_id']),
       createdAt: asDate(map['created_at']),
     );
   }
@@ -112,6 +118,7 @@ class Profile extends Equatable {
         'verification': verification.wire,
         'verified_by': verifiedBy,
         'verified_at': dateToWire(verifiedAt),
+        'default_bagsakan_id': ?defaultBagsakanId,
         'created_at': dateToWire(createdAt),
       };
 
@@ -130,6 +137,7 @@ class Profile extends Equatable {
     AccountVerification? verification,
     String? verifiedBy,
     DateTime? verifiedAt,
+    String? defaultBagsakanId,
   }) =>
       Profile(
         id: id,
@@ -147,6 +155,7 @@ class Profile extends Equatable {
         verification: verification ?? this.verification,
         verifiedBy: verifiedBy ?? this.verifiedBy,
         verifiedAt: verifiedAt ?? this.verifiedAt,
+        defaultBagsakanId: defaultBagsakanId ?? this.defaultBagsakanId,
         createdAt: createdAt,
       );
 
@@ -193,5 +202,6 @@ class Profile extends Equatable {
         avatarUrl,
         rsbsaNumber,
         verification,
+        defaultBagsakanId,
       ];
 }

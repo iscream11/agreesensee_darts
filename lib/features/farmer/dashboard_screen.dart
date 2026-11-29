@@ -191,6 +191,8 @@ class _DashboardBody extends ConsumerWidget {
         const SizedBox(height: 16),
         _DueActivities(),
         const SizedBox(height: 16),
+        const _FarmerBagsakanCard(),
+        const SizedBox(height: 16),
         _SaturationAlert(),
         const SizedBox(height: 16),
         _ActiveDeclarations(active: active.take(3).toList()),
@@ -440,6 +442,124 @@ class _TechnicianCard extends ConsumerWidget {
                             fontSize: 12, fontWeight: FontWeight.w600)),
                   ],
                 ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// Shows the farmer's expected drop-off Bagsakan (inferred from their previous
+/// harvest) and highlights which crops at that bagsakan currently have low
+/// supply vs. possible oversupply.
+class _FarmerBagsakanCard extends ConsumerWidget {
+  const _FarmerBagsakanCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final profile = ref.watch(currentProfileProvider);
+    if (profile == null) return const SizedBox.shrink();
+
+    final expectedIdAsync =
+        ref.watch(expectedBagsakanForFarmerProvider(profile.id));
+    final summariesAsync = ref.watch(bagsakanSaturationProvider);
+    final theme = Theme.of(context);
+
+    return summariesAsync.maybeWhen(
+      orElse: () => const SizedBox.shrink(),
+      data: (summaries) {
+        if (summaries.isEmpty) return const SizedBox.shrink();
+        final expectedId = expectedIdAsync.valueOrNull;
+        final summary = summaries.firstWhere(
+          (s) => s.bagsakan.id == expectedId,
+          orElse: () => summaries.first,
+        );
+        final lowCrops = summary.lowSupplyCrops;
+        final highCrops = summary.oversuppliedCrops;
+
+        return SectionCard(
+          title: 'Your Expected Bagsakan',
+          subtitle: '${summary.bagsakan.name} • Brgy. ${summary.bagsakan.barangay}',
+          icon: Icons.storefront,
+          trailing: StatusChip.saturation(summary.overallLevel, dense: true),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Based on your previous harvest drop-off, your next cropping '
+                'cycle is projected to deliver here. Current 90-day bagsakan '
+                'outlook:',
+                style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: MetricTile(
+                      label: 'Expected supply',
+                      value: Fmt.tons(summary.totalExpectedSupplyTons),
+                      icon: Icons.agriculture,
+                      color: AppColors.primary,
+                      caption: 'from standing crops',
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: MetricTile(
+                      label: 'Bagsakan demand',
+                      value: Fmt.tons(summary.totalDemandTons),
+                      icon: Icons.inventory_2_outlined,
+                      color: AppColors.info,
+                      caption:
+                          '${Fmt.tons(summary.totalDeliveredTons)} delivered past cycle',
+                    ),
+                  ),
+                ],
+              ),
+              if (lowCrops.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.check_circle,
+                        size: 16, color: AppColors.success),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Good to plant now (low supply vs. demand): '
+                        '${lowCrops.take(4).map((c) => '${c.cropName} (${(c.index * 100).round()}%)').join(', ')}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.success,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (highCrops.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Icon(Icons.warning_amber_rounded,
+                        size: 16, color: AppColors.riskHigh),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Oversupply risk at this bagsakan: '
+                        '${highCrops.map((c) => '${c.cropName} (${(c.index * 100).round()}%)').join(', ')}',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.riskHigh,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         );

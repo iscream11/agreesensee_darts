@@ -32,6 +32,8 @@ class CropDeclaration extends Equatable {
     this.companionCropIds = const [],
     this.projectedPricePerKg,
     this.riskAtDeclaration,
+    this.bagsakanId,
+    this.recordedBy,
     this.notes,
     this.createdAt,
     this.updatedAt,
@@ -72,6 +74,14 @@ class CropDeclaration extends Equatable {
   /// whether farmers acted on the advice they were given.
   final String? riskAtDeclaration;
 
+  /// Expected Bagsakan (trading post) where this harvest will be delivered.
+  /// Automatically pre-filled from the farmer's previous harvest drop-off.
+  final String? bagsakanId;
+
+  /// Profile ID of the Technician / MAO who encoded this declaration on behalf
+  /// of the farmer (null when self-declared by the farmer).
+  final String? recordedBy;
+
   final String? notes;
   final DateTime? createdAt;
   final DateTime? updatedAt;
@@ -93,6 +103,8 @@ class CropDeclaration extends Equatable {
         companionCropIds: asStringList(map['companion_crop_ids']),
         projectedPricePerKg: asDoubleOrNull(map['projected_price_per_kg']),
         riskAtDeclaration: asStringOrNull(map['risk_at_declaration']),
+        bagsakanId: asStringOrNull(map['bagsakan_id']),
+        recordedBy: asStringOrNull(map['recorded_by']),
         notes: asStringOrNull(map['notes']),
         createdAt: asDate(map['created_at']),
         updatedAt: asDate(map['updated_at']),
@@ -114,6 +126,8 @@ class CropDeclaration extends Equatable {
         'companion_crop_ids': companionCropIds,
         'projected_price_per_kg': projectedPricePerKg,
         'risk_at_declaration': riskAtDeclaration,
+        'bagsakan_id': ?bagsakanId,
+        'recorded_by': ?recordedBy,
         'notes': notes,
         'created_at': dateToWire(createdAt),
         'updated_at': dateToWire(updatedAt),
@@ -132,6 +146,8 @@ class CropDeclaration extends Equatable {
     List<String>? companionCropIds,
     double? projectedPricePerKg,
     String? riskAtDeclaration,
+    String? bagsakanId,
+    String? recordedBy,
     String? notes,
     DateTime? updatedAt,
   }) =>
@@ -151,6 +167,8 @@ class CropDeclaration extends Equatable {
         companionCropIds: companionCropIds ?? this.companionCropIds,
         projectedPricePerKg: projectedPricePerKg ?? this.projectedPricePerKg,
         riskAtDeclaration: riskAtDeclaration ?? this.riskAtDeclaration,
+        bagsakanId: bagsakanId ?? this.bagsakanId,
+        recordedBy: recordedBy ?? this.recordedBy,
         notes: notes ?? this.notes,
         createdAt: createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
@@ -188,5 +206,7 @@ class CropDeclaration extends Equatable {
         expectedYieldKg,
         status,
         companionCropIds,
+        bagsakanId,
+        recordedBy,
       ];
 }

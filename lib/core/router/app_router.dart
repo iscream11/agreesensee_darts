@@ -8,6 +8,7 @@ import '../../features/auth/splash_screen.dart';
 import '../../features/auth/unsupported_role_screen.dart';
 import '../../features/cooperative/coop_shell.dart';
 import '../../features/farmer/farmer_shell.dart';
+import '../../features/technician/tech_shell.dart';
 import '../../models/enums.dart';
 import '../../providers/auth_controller.dart';
 
@@ -19,6 +20,7 @@ class Routes {
   static const register = '/register';
   static const farmer = '/farmer';
   static const coop = '/coop';
+  static const technician = '/technician';
   static const unsupported = '/unsupported';
 }
 
@@ -40,6 +42,9 @@ final routerProvider = Provider<GoRouter>((ref) {
           path: Routes.register, builder: (_, _) => const RegisterScreen()),
       GoRoute(path: Routes.farmer, builder: (_, _) => const FarmerShell()),
       GoRoute(path: Routes.coop, builder: (_, _) => const CoopShell()),
+      GoRoute(
+          path: Routes.technician,
+          builder: (_, _) => const TechnicianShell()),
       GoRoute(
           path: Routes.unsupported,
           builder: (_, _) => const UnsupportedRoleScreen()),
@@ -69,5 +74,9 @@ final routerProvider = Provider<GoRouter>((ref) {
 String _homeFor(UserRole? role) => switch (role) {
       UserRole.farmer => Routes.farmer,
       UserRole.cooperative => Routes.coop,
+      UserRole.technician ||
+      UserRole.mao ||
+      UserRole.baw =>
+        Routes.technician,
       _ => Routes.unsupported,
     };

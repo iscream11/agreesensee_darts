@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/constants/app_constants.dart';
 import '../core/logic/crop_calendar_engine.dart';
+import '../core/utils/id_gen.dart';
+import '../models/bagsakan.dart';
 import '../models/calamity_report.dart';
 import '../models/cooperative.dart';
 import '../models/crop_declaration.dart';
@@ -11,6 +14,8 @@ import '../models/farm.dart';
 import '../models/logbook_entry.dart';
 import '../models/planned_activity.dart';
 import '../models/production_report.dart';
+import '../models/profile.dart';
+import 'auth_controller.dart';
 import 'core_providers.dart';
 import 'data_providers.dart';
 
@@ -26,6 +31,8 @@ class AppActions {
   Future<Farm> saveFarm(Farm farm) async {
     final saved = await ref.read(farmRepositoryProvider).save(farm);
     ref.invalidate(farmsProvider);
+    ref.invalidate(allFarmsProvider);
+    ref.invalidate(farmsForFarmerProvider(farm.ownerId));
     return saved;
   }
 
@@ -81,6 +88,9 @@ class AppActions {
 
     ref.invalidate(declarationsProvider);
     ref.invalidate(allDeclarationsProvider);
+    ref.invalidate(declarationsForFarmerProvider(saved.farmerId));
+    ref.invalidate(expectedBagsakanForFarmerProvider(saved.farmerId));
+    ref.invalidate(bagsakanSaturationProvider);
     return (declaration: saved, calendarError: calendarError);
   }
 
@@ -90,6 +100,7 @@ class AppActions {
     ref.invalidate(declarationsProvider);
     ref.invalidate(allDeclarationsProvider);
     ref.invalidate(plannedActivitiesProvider);
+    ref.invalidate(bagsakanSaturationProvider);
   }
 
   // ── Expenses ───────────────────────────────────────────────────────────────
@@ -224,11 +235,197 @@ class AppActions {
     ref.invalidate(calamityProvider);
   }
 
-  // ── Production reports (post-harvest P&L) ──────────────────────────────────
+  // ── Production reports (post-harvest P&L & bagsakan delivery tracking) ────
   Future<void> saveProductionReport(ProductionReport report) async {
     await ref.read(productionRepositoryProvider).save(report);
     ref.invalidate(productionReportsProvider);
+    ref.invalidate(allProductionReportsProvider);
+    ref.invalidate(productionForFarmerProvider(report.farmerId));
     ref.invalidate(productionForDeclarationProvider(report.declarationId));
+    ref.invalidate(expectedBagsakanForFarmerProvider(report.farmerId));
+    ref.invalidate(bagsakanSaturationProvider);
+  }
+
+  // ── Bagsakans (Technician / MAO only) ────────────────────────────────────
+  Future<Bagsakan> saveBagsakan(Bagsakan bagsakan) async {
+    final saved = await ref.read(bagsakanRepositoryProvider).save(bagsakan);
+    ref.invalidate(bagsakansProvider);
+    ref.invalidate(bagsakanSaturationProvider);
+    return saved;
+  }
+
+  Future<void> deleteBagsakan(String id) async {
+    await ref.read(bagsakanRepositoryProvider).remove(id);
+    ref.invalidate(bagsakansProvider);
+    ref.invalidate(bagsakanSaturationProvider);
+  }
+
+  // ── Technician field registration & past-harvest interview ────────────────
+
+  /// Registers a farmer account, creates their primary farm parcel, and
+  /// optionally records their last harvest ("last nga anihan, diin tana nag
+  /// bagsak") so the bagsakan supply history and the farmer's expected
+  /// next-cropping drop-off point are populated immediately.
+  Future<Profile> registerFarmerFromInterview({
+    required String firstName,
+    required String lastName,
+    required String email,
+    required String password,
+    required String barangay,
+    required double farmAreaHa,
+    String? middleName,
+    String? username,
+    String? contactNumber,
+    String? rsbsaNumber,
+    String? cooperativeId,
+    String? soilType,
+    String? defaultBagsakanId,
+    String? lastHarvestCropId,
+    double? lastHarvestAreaHa,
+    double? lastHarvestYieldKg,
+    double? lastHarvestPricePerKg,
+    DateTime? lastHarvestDate,
+    String? lastHarvestBagsakanId,
+    String? lastHarvestNotes,
+  }) async {
+    final tech = ref.read(currentProfileProvider);
+    final recordedById = tech?.id ?? 'technician';
+    final effectiveBagsakanId = lastHarvestBagsakanId ?? defaultBagsakanId;
+
+    final farmer = await ref
+        .read(authRepositoryProvider)
+        .registerFarmerByTechnician(
+          email: email,
+          password: password,
+          firstName: firstName,
+          lastName: lastName,
+          middleName: middleName,
+          username: username,
+          contactNumber: contactNumber,
+          barangay: barangay,
+          cooperativeId: cooperativeId,
+          rsbsaNumber: rsbsaNumber,
+          defaultBagsakanId: effectiveBagsakanId,
+          recordedById: recordedById,
+        );
+
+    final farm = await saveFarm(
+      Farm(
+        id: IdGen.uuid(),
+        ownerId: farmer.id,
+        barangay: barangay,
+        totalAreaHa: farmAreaHa,
+        soilType: soilType ?? 'Clay loam',
+        previousCrops:
+            lastHarvestCropId != null ? [lastHarvestCropId] : const [],
+        createdAt: DateTime.now(),
+      ),
+    );
+
+    if (lastHarvestCropId != null &&
+        lastHarvestYieldKg != null &&
+        lastHarvestYieldKg > 0) {
+      await recordPastHarvestForFarmer(
+        farmer: farmer,
+        farm: farm,
+        cropId: lastHarvestCropId,
+        areaHa: lastHarvestAreaHa ?? (farmAreaHa * 0.5).clamp(0.1, farmAreaHa),
+        actualYieldKg: lastHarvestYieldKg,
+        actualPricePerKg: lastHarvestPricePerKg ??
+            CropCatalog.byIdOrFirst(lastHarvestCropId).baselinePricePerKg,
+        harvestedOn:
+            lastHarvestDate ?? DateTime.now().subtract(const Duration(days: 30)),
+        bagsakanId: effectiveBagsakanId,
+        notes: lastHarvestNotes,
+      );
+    }
+
+    ref.invalidate(allFarmersProvider);
+    ref.invalidate(expectedBagsakanForFarmerProvider(farmer.id));
+    ref.invalidate(bagsakanSaturationProvider);
+    return farmer;
+  }
+
+  /// Records a completed past harvest ("last nga anihan") and its bagsakan
+  /// delivery on behalf of a farmer during a technician interview.
+  Future<ProductionReport> recordPastHarvestForFarmer({
+    required Profile farmer,
+    required Farm farm,
+    required String cropId,
+    required double areaHa,
+    required double actualYieldKg,
+    required double actualPricePerKg,
+    required DateTime harvestedOn,
+    String? bagsakanId,
+    SalesChannel channel = SalesChannel.bagsakan,
+    String? buyerName,
+    double lossKg = 0,
+    String? notes,
+  }) async {
+    final tech = ref.read(currentProfileProvider);
+    final crop = CropCatalog.byIdOrFirst(cropId);
+    final bagsakans = await ref.read(bagsakansProvider.future);
+    Bagsakan? matchedBagsakan;
+    if (bagsakanId != null) {
+      for (final b in bagsakans) {
+        if (b.id == bagsakanId) {
+          matchedBagsakan = b;
+          break;
+        }
+      }
+    }
+
+    final declId = IdGen.uuid();
+    final plantingDate =
+        harvestedOn.subtract(Duration(days: crop.growthDurationDays));
+    final declaration = CropDeclaration(
+      id: declId,
+      farmerId: farmer.id,
+      farmId: farm.id,
+      cropId: cropId,
+      variety: crop.name,
+      areaHa: areaHa,
+      plantingDate: plantingDate,
+      expectedHarvestDate: harvestedOn,
+      expectedYieldKg: actualYieldKg,
+      projectedPricePerKg: actualPricePerKg,
+      barangay: farm.barangay,
+      status: DeclarationStatus.harvested,
+      bagsakanId: bagsakanId,
+      recordedBy: tech?.id,
+      notes: notes ?? 'Recorded by technician from harvest interview.',
+      createdAt: plantingDate,
+      updatedAt: harvestedOn,
+    );
+    await saveDeclaration(declaration, regenerateCalendar: false);
+
+    final report = ProductionReport(
+      id: IdGen.uuid(),
+      declarationId: declId,
+      farmerId: farmer.id,
+      actualYieldKg: actualYieldKg,
+      actualPricePerKg: actualPricePerKg,
+      harvestedOn: harvestedOn,
+      lossKg: lossKg,
+      soldToChannel:
+          bagsakanId != null ? SalesChannel.bagsakan : channel,
+      buyerName: matchedBagsakan?.name ?? buyerName,
+      bagsakanId: bagsakanId,
+      recordedBy: tech?.id,
+      notes: notes,
+      createdAt: DateTime.now(),
+    );
+    await saveProductionReport(report);
+
+    // Update the farmer's default bagsakan so next cropping period defaults here.
+    if (bagsakanId != null && farmer.defaultBagsakanId != bagsakanId) {
+      await ref
+          .read(authRepositoryProvider)
+          .updateProfile(farmer.copyWith(defaultBagsakanId: bagsakanId));
+      ref.invalidate(allFarmersProvider);
+    }
+
+    return report;
   }
 
   // ── Market channels (cooperative) ──────────────────────────────────────────

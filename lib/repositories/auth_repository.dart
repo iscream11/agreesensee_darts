@@ -227,6 +227,157 @@ class AuthRepository {
     return profile;
   }
 
+  /// Fetch all farmer accounts for the Technician / MAO mobile roster.
+  Future<List<Profile>> fetchFarmers() async {
+    if (isDemo) {
+      final list = _localProfiles()
+          .map(Profile.fromMap)
+          .where((p) => p.role == UserRole.farmer)
+          .toList()
+        ..sort((a, b) => a.formalName.compareTo(b.formalName));
+      return list;
+    }
+    try {
+      final data = await client!
+          .from('profiles')
+          .select()
+          .eq('role', UserRole.farmer.wire)
+          .order('last_name', ascending: true);
+      final farmers = (data as List)
+          .map((e) => Profile.fromMap(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      // Merge into local mirror for offline field interviews.
+      final local = _localProfiles();
+      for (final f in farmers) {
+        final idx = local.indexWhere((p) => p['id'] == f.id);
+        if (idx >= 0) {
+          local[idx] = f.toMap();
+        } else {
+          local.add(f.toMap());
+        }
+      }
+      await cache.writeList(_profilesKey, local);
+      return farmers;
+    } on Object {
+      return _localProfiles()
+          .map(Profile.fromMap)
+          .where((p) => p.role == UserRole.farmer)
+          .toList()
+        ..sort((a, b) => a.formalName.compareTo(b.formalName));
+    }
+  }
+
+  /// Register a farmer account on behalf of a farmer during a Technician / MAO
+  /// field interview, without switching the active session away from the
+  /// signed-in technician.
+  Future<Profile> registerFarmerByTechnician({
+    required String email,
+    required String password,
+    required String firstName,
+    required String lastName,
+    required String barangay,
+    required String recordedById,
+    String? middleName,
+    String? username,
+    String? contactNumber,
+    String? cooperativeId,
+    String? rsbsaNumber,
+    String? defaultBagsakanId,
+  }) async {
+    final normalizedEmail = email.trim().toLowerCase();
+    final handle = (username ?? '').trim().isEmpty
+        ? null
+        : username!.trim().toLowerCase();
+    final now = DateTime.now();
+
+    if (isDemo) {
+      final profiles = _localProfiles();
+      if (profiles.any((p) =>
+          (p['email'] as String?)?.toLowerCase() == normalizedEmail)) {
+        throw const AuthFailure('An account with that email already exists.');
+      }
+      if (handle != null &&
+          profiles.any(
+              (p) => (p['username'] as String?)?.toLowerCase() == handle)) {
+        throw const AuthFailure('That username is already taken.');
+      }
+      final id = 'farmer-${now.millisecondsSinceEpoch}';
+      final profile = Profile(
+        id: id,
+        firstName: firstName.trim(),
+        lastName: lastName.trim(),
+        middleName:
+            (middleName ?? '').trim().isEmpty ? null : middleName!.trim(),
+        username: handle,
+        role: UserRole.farmer,
+        email: normalizedEmail,
+        contactNumber:
+            (contactNumber ?? '').trim().isEmpty ? null : contactNumber!.trim(),
+        barangay: barangay,
+        cooperativeId: cooperativeId,
+        rsbsaNumber:
+            (rsbsaNumber ?? '').trim().isEmpty ? null : rsbsaNumber!.trim(),
+        verification: AccountVerification.verified,
+        verifiedBy: recordedById,
+        verifiedAt: now,
+        defaultBagsakanId: defaultBagsakanId,
+        createdAt: now,
+      );
+      profiles.add(profile.toMap());
+      await cache.writeList(_profilesKey, profiles);
+      return profile;
+    }
+
+    final existing = await client!
+        .from('profiles')
+        .select('id')
+        .eq('email', normalizedEmail)
+        .maybeSingle();
+    if (existing != null) {
+      throw const AuthFailure('An account with that email already exists.');
+    }
+    if (handle != null) {
+      final taken = await client!
+          .from('profiles')
+          .select('id')
+          .eq('username', handle)
+          .maybeSingle();
+      if (taken != null) {
+        throw const AuthFailure('That username is already taken.');
+      }
+    }
+
+    final payload = <String, dynamic>{
+      'email': normalizedEmail,
+      'password': password,
+      'first_name': firstName.trim(),
+      'last_name': lastName.trim(),
+      'middle_name':
+          (middleName ?? '').trim().isEmpty ? null : middleName!.trim(),
+      'username': handle,
+      'role': UserRole.farmer.wire,
+      'contact_number':
+          (contactNumber ?? '').trim().isEmpty ? null : contactNumber!.trim(),
+      'barangay': barangay,
+      'cooperative_id': cooperativeId,
+      'rsbsa_number':
+          (rsbsaNumber ?? '').trim().isEmpty ? null : rsbsaNumber!.trim(),
+      'verification': AccountVerification.verified.wire,
+      'verified_by': recordedById,
+      'verified_at': now.toIso8601String(),
+      'default_bagsakan_id': ?defaultBagsakanId,
+      'created_at': now.toIso8601String(),
+    };
+
+    final inserted =
+        await client!.from('profiles').insert(payload).select().single();
+    final profile = Profile.fromMap(Map<String, dynamic>.from(inserted));
+    final profiles = _localProfiles();
+    profiles.add(profile.toMap());
+    await cache.writeList(_profilesKey, profiles);
+    return profile;
+  }
+
   List<Map<String, dynamic>> _localProfiles() => cache.readList(_profilesKey);
 }
 

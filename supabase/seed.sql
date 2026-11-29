@@ -30,6 +30,36 @@ values
    'Maria Santos', '0917 555 0142', 49, 120, now() - interval '400 days')
 on conflict (id) do nothing;
 
+-- 1b) Bagsakan / trading posts (registered by Technicians from farmer interviews)
+insert into public.bagsakans
+  (id, name, barangay, contact_person, contact_number, capacity_tons, crop_demand_tons, created_by, notes, created_at)
+values
+  ('b0000000-0000-4000-8000-000000000001',
+   'Tubungan Municipal Bagsakan', 'Zone I (Poblacion)',
+   'Nester T. Tabalina', '0917 555 0210', 85,
+   '{"ampalaya": 14, "eggplant": 18, "okra": 12, "string_beans": 10, "tomato": 12, "squash": 10, "corn": 5, "pechay": 4}'::jsonb,
+   'a0000000-0000-4000-8000-000000000003',
+   'Primary municipal bagsakan operating Tuesday and Friday market days.',
+   now() - interval '300 days'),
+  ('b0000000-0000-4000-8000-000000000002',
+   'Guimbal Coastal Trading Post', 'Zone I (Poblacion)',
+   'Ramoncito Garin', '0918 555 0344', 65,
+   '{"ampalaya": 10, "eggplant": 14, "okra": 8, "string_beans": 8, "tomato": 10, "squash": 8, "corn": 4, "pechay": 3}'::jsonb,
+   'a0000000-0000-4000-8000-000000000003',
+   'Regional consolidator hub serving southern Iloilo coastal towns.',
+   now() - interval '250 days'),
+  ('b0000000-0000-4000-8000-000000000003',
+   'Iloilo Terminal Market (Super) Bagsakan', 'Zone I (Poblacion)',
+   'Consolidators Desk', '0919 555 0899', 140,
+   '{"ampalaya": 18, "eggplant": 24, "okra": 16, "string_beans": 15, "tomato": 22, "squash": 20, "corn": 15, "pechay": 10}'::jsonb,
+   'a0000000-0000-4000-8000-000000000003',
+   'Main provincial wholesale terminal where upland vegetable bulk deliveries land.',
+   now() - interval '240 days')
+on conflict (id) do update
+  set name             = excluded.name,
+      capacity_tons    = excluded.capacity_tons,
+      crop_demand_tons = excluded.crop_demand_tons;
+
 -- 2) Named login accounts (plain text password) --------------------------------
 insert into public.profiles
   (id, email, password, first_name, middle_name, last_name, username, role,

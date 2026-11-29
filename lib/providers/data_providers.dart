@@ -6,6 +6,7 @@ import '../core/logic/harvest_sync_engine.dart';
 import '../core/logic/recommendation_engine.dart';
 import '../core/logic/saturation_engine.dart';
 import '../core/logic/suitability_engine.dart';
+import '../models/bagsakan.dart';
 import '../models/barangay_assignment.dart';
 import '../models/calamity_report.dart';
 import '../models/cooperative.dart';
@@ -17,6 +18,7 @@ import '../models/farm.dart';
 import '../models/logbook_entry.dart';
 import '../models/planned_activity.dart';
 import '../models/production_report.dart';
+import '../models/profile.dart';
 import 'auth_controller.dart';
 import 'core_providers.dart';
 
@@ -104,6 +106,95 @@ final productionReportsProvider =
 final productionForDeclarationProvider = FutureProvider.autoDispose
     .family<ProductionReport?, String>((ref, declarationId) async {
   return ref.watch(productionRepositoryProvider).forDeclaration(declarationId);
+});
+
+/// All post-harvest production reports across the municipality — used to track
+/// actual deliveries per bagsakan and infer each farmer's expected next-cycle
+/// drop-off point.
+final allProductionReportsProvider =
+    FutureProvider.autoDispose<List<ProductionReport>>((ref) async {
+  return ref.watch(productionRepositoryProvider).all();
+});
+
+/// All registered Bagsakan (trading post) hubs.
+final bagsakansProvider =
+    FutureProvider.autoDispose<List<Bagsakan>>((ref) async {
+  return ref.watch(bagsakanRepositoryProvider).all();
+});
+
+/// All registered farmer accounts (for Technician / MAO field portal).
+final allFarmersProvider =
+    FutureProvider.autoDispose<List<Profile>>((ref) async {
+  return ref.watch(authRepositoryProvider).fetchFarmers();
+});
+
+/// All farms across farmers (for Technician / MAO field portal).
+final allFarmsProvider = FutureProvider.autoDispose<List<Farm>>((ref) async {
+  return ref.watch(farmRepositoryProvider).all();
+});
+
+/// Farms owned by a specific farmer ID (used when a technician encodes on
+/// behalf of a farmer).
+final farmsForFarmerProvider = FutureProvider.autoDispose
+    .family<List<Farm>, String>((ref, farmerId) async {
+  return ref.watch(farmRepositoryProvider).forOwner(farmerId);
+});
+
+/// Crop declarations for a specific farmer ID.
+final declarationsForFarmerProvider = FutureProvider.autoDispose
+    .family<List<CropDeclaration>, String>((ref, farmerId) async {
+  return ref.watch(declarationRepositoryProvider).forFarmer(farmerId);
+});
+
+/// Production reports for a specific farmer ID.
+final productionForFarmerProvider = FutureProvider.autoDispose
+    .family<List<ProductionReport>, String>((ref, farmerId) async {
+  return ref.watch(productionRepositoryProvider).forFarmer(farmerId);
+});
+
+/// Resolves the expected Bagsakan ID for a farmer's next cropping period based
+/// on where they delivered in their previous harvest (or interview record).
+final expectedBagsakanForFarmerProvider = FutureProvider.autoDispose
+    .family<String?, String>((ref, farmerId) async {
+  final bagsakans = await ref.watch(bagsakansProvider.future);
+  final reports = await ref.watch(productionForFarmerProvider(farmerId).future);
+  final declarations =
+      await ref.watch(declarationsForFarmerProvider(farmerId).future);
+  final current = ref.watch(currentProfileProvider);
+  Profile? profile = current?.id == farmerId ? current : null;
+  if (profile == null) {
+    final farmers = await ref.watch(allFarmersProvider.future);
+    for (final f in farmers) {
+      if (f.id == farmerId) {
+        profile = f;
+        break;
+      }
+    }
+  }
+  return SaturationEngine.expectedBagsakanIdForFarmer(
+    farmerId: farmerId,
+    bagsakans: bagsakans,
+    reports: reports,
+    declarations: declarations,
+    profile: profile,
+  );
+});
+
+/// Per-bagsakan supply vs. demand and recorded delivery summaries.
+final bagsakanSaturationProvider =
+    FutureProvider.autoDispose<List<BagsakanSaturationSummary>>((ref) async {
+  final bagsakans = await ref.watch(bagsakansProvider.future);
+  final declarations = await ref.watch(allDeclarationsProvider.future);
+  final reports = await ref.watch(allProductionReportsProvider.future);
+  final farmers = await ref.watch(allFarmersProvider.future);
+  final window = ref.watch(saturationWindowProvider);
+  return SaturationEngine.forBagsakans(
+    bagsakans: bagsakans,
+    declarations: declarations,
+    reports: reports,
+    profilesById: {for (final f in farmers) f.id: f},
+    window: window,
+  );
 });
 
 // ── Crop calendar (scheduled agronomic operations) ───────────────────────────

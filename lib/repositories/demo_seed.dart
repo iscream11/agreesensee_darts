@@ -1,5 +1,6 @@
 import '../core/cache/local_cache.dart';
 import '../core/constants/app_constants.dart';
+import '../models/bagsakan.dart';
 import '../models/calamity_report.dart';
 import '../models/cooperative.dart';
 import '../models/crop_declaration.dart';
@@ -26,17 +27,23 @@ import '../models/profile.dart';
 ///   logbook history, and a calamity report so every farmer screen is populated.
 ///
 /// Demo sign-in accounts (any password works in demo mode):
-///   • farmer@agrisense.ph   — Juan Dela Cruz (Farmer)
-///   • coop@agrisense.ph     — Maria Santos (Cooperative)
+///   • farmer@agrisense.ph      — Juan Dela Cruz (Farmer)
+///   • technician@agrisense.ph  — Rosario Beltran (Technician)
+///   • coop@agrisense.ph        — Maria Santos (Cooperative)
 class DemoSeed {
   const DemoSeed._();
 
-  static const String seededFlag = 'demo_seeded_v4';
+  static const String seededFlag = 'demo_seeded_v5';
   static const String coopId = 'coop-tubungan-vegetable';
   static const String juanId = 'demo-farmer-juan';
   static const String mariaId = 'demo-coop-maria';
   static const String juanFarmId = 'farm-juan-igpaho';
   static const String technicianId = 'demo-tech-rosario';
+  static const String maoId = 'demo-mao-roberto';
+
+  static const String bagsakanTubunganId = 'bagsakan-tubungan';
+  static const String bagsakanGuimbalId = 'bagsakan-guimbal';
+  static const String bagsakanSuperId = 'bagsakan-super';
 
   static Future<void> ensureSeeded(LocalCache cache) async {
     if (cache.has(seededFlag)) return;
@@ -57,6 +64,73 @@ class DemoSeed {
       createdAt: daysAgo(400),
     );
 
+    // ── Bagsakans (registered by Technicians from farmer interviews) ────────
+    final bagsakans = <Bagsakan>[
+      Bagsakan(
+        id: bagsakanTubunganId,
+        name: 'Tubungan Municipal Bagsakan',
+        barangay: 'Zone I (Poblacion)',
+        contactPerson: 'Nester T. Tabalina',
+        contactNumber: '0917 555 0210',
+        capacityTons: 85,
+        cropDemandTons: const {
+          'ampalaya': 14,
+          'eggplant': 18,
+          'okra': 12,
+          'string_beans': 10,
+          'tomato': 12,
+          'squash': 10,
+          'corn': 5,
+          'pechay': 4,
+        },
+        createdBy: technicianId,
+        notes: 'Primary municipal bagsakan operating Tuesday and Friday market days.',
+        createdAt: daysAgo(300),
+      ),
+      Bagsakan(
+        id: bagsakanGuimbalId,
+        name: 'Guimbal Coastal Trading Post',
+        barangay: 'Zone I (Poblacion)',
+        contactPerson: 'Ramoncito Garin',
+        contactNumber: '0918 555 0344',
+        capacityTons: 65,
+        cropDemandTons: const {
+          'ampalaya': 10,
+          'eggplant': 14,
+          'okra': 8,
+          'string_beans': 8,
+          'tomato': 10,
+          'squash': 8,
+          'corn': 4,
+          'pechay': 3,
+        },
+        createdBy: technicianId,
+        notes: 'Regional consolidator hub serving southern Iloilo coastal towns.',
+        createdAt: daysAgo(250),
+      ),
+      Bagsakan(
+        id: bagsakanSuperId,
+        name: 'Iloilo Terminal Market (Super) Bagsakan',
+        barangay: 'Zone I (Poblacion)',
+        contactPerson: 'Consolidators Desk',
+        contactNumber: '0919 555 0899',
+        capacityTons: 140,
+        cropDemandTons: const {
+          'ampalaya': 18,
+          'eggplant': 24,
+          'okra': 16,
+          'string_beans': 15,
+          'tomato': 22,
+          'squash': 20,
+          'corn': 15,
+          'pechay': 10,
+        },
+        createdBy: technicianId,
+        notes: 'Main provincial wholesale terminal where upland vegetable bulk deliveries land.',
+        createdAt: daysAgo(240),
+      ),
+    ];
+
     // ── Profiles ───────────────────────────────────────────────────────────
     final profiles = <Profile>[
       Profile(
@@ -72,7 +146,9 @@ class DemoSeed {
         cooperativeId: coopId,
         rsbsaNumber: '06-30-79-001-000123',
         verification: AccountVerification.verified,
+        verifiedBy: technicianId,
         verifiedAt: daysAgo(118),
+        defaultBagsakanId: bagsakanTubunganId,
         createdAt: daysAgo(120),
       ),
       Profile(
@@ -87,6 +163,19 @@ class DemoSeed {
         verification: AccountVerification.verified,
         verifiedAt: daysAgo(199),
         createdAt: daysAgo(200),
+      ),
+      Profile(
+        id: maoId,
+        firstName: 'Roberto',
+        lastName: 'Aquino',
+        username: 'roberto.aquino',
+        role: UserRole.mao,
+        email: 'mao@agrisense.ph',
+        contactNumber: '0917 555 0001',
+        barangay: 'Zone I (Poblacion)',
+        verification: AccountVerification.verified,
+        verifiedAt: daysAgo(399),
+        createdAt: daysAgo(400),
       ),
       Profile(
         id: mariaId,
@@ -144,6 +233,7 @@ class DemoSeed {
       status: DeclarationStatus.active,
       projectedPricePerKg: 45,
       riskAtDeclaration: 'caution',
+      bagsakanId: bagsakanTubunganId,
       notes: 'First declaration of the dry season.',
       createdAt: daysAgo(45),
     ));
@@ -162,6 +252,7 @@ class DemoSeed {
       status: DeclarationStatus.active,
       projectedPricePerKg: 40,
       riskAtDeclaration: 'low',
+      bagsakanId: bagsakanTubunganId,
       createdAt: daysAgo(10),
     ));
 
@@ -180,6 +271,7 @@ class DemoSeed {
       barangay: 'Igpaho',
       status: DeclarationStatus.harvested,
       projectedPricePerKg: 35,
+      bagsakanId: bagsakanTubunganId,
       notes: 'Last season project.',
       createdAt: daysAgo(150),
     ));
@@ -188,6 +280,20 @@ class DemoSeed {
     const barangays = <String>[
       'Igpaho', 'Badiang', 'Bagunanay', 'Bondoc', 'Buenavista', 'Cadabdab',
       'Igdampog Sur', 'Igtuble', 'Molina', 'Morcillas', 'Tabat', 'Talento',
+    ];
+    const firstNames = <String>[
+      'Jose', 'Antonio', 'Rosa', 'Pedro', 'Ana', 'Mario', 'Linda', 'Carlos',
+      'Elena', 'Ramon', 'Teresa', 'Andres', 'Carmen', 'Felipe', 'Lucia', 'Nilo',
+    ];
+    const lastNames = <String>[
+      'Reyes', 'Bautista', 'Garcia', 'Ramos', 'Mendoza', 'Flores',
+      'Villanueva', 'Castro', 'Gabon', 'Donado', 'Salcedo', 'Tabalina',
+    ];
+    const bagsakanIds = <String>[
+      bagsakanTubunganId,
+      bagsakanTubunganId,
+      bagsakanGuimbalId,
+      bagsakanSuperId,
     ];
     // (crop, growers, base area, area step, first harvest day, harvest spread)
     const mix = <(String, int, double, double, int, int)>[
@@ -209,10 +315,48 @@ class DemoSeed {
         final areaHa =
             double.parse((baseArea + (member % 6) * step).toStringAsFixed(2));
         final harvest = daysFromNow(firstHarvest + (member % spread));
+        final brgy = barangays[member % barangays.length];
+        final targetBagsakan = bagsakanIds[member % bagsakanIds.length];
+        final farmerId = 'bg-farmer-$member';
+        final farmId = 'bg-farm-$member';
+
+        // Seed the first 12 background farmers as full profiles + farms so the
+        // Technician portal has a realistic farmer roster to inspect & manage.
+        if (member <= 12) {
+          final fn = firstNames[member % firstNames.length];
+          final ln = lastNames[member % lastNames.length];
+          profiles.add(Profile(
+            id: farmerId,
+            firstName: fn,
+            lastName: ln,
+            username: '${fn.toLowerCase()}.${ln.toLowerCase()}.$member',
+            role: UserRole.farmer,
+            email: 'farmer$member@agrisense.ph',
+            contactNumber: '0918 555 ${(1000 + member).toString()}',
+            barangay: brgy,
+            cooperativeId: coopId,
+            rsbsaNumber: '06-30-79-001-${(100200 + member).toString()}',
+            verification: AccountVerification.verified,
+            verifiedBy: technicianId,
+            verifiedAt: daysAgo(90),
+            defaultBagsakanId: targetBagsakan,
+            createdAt: daysAgo(95),
+          ));
+          farms.add(Farm(
+            id: farmId,
+            ownerId: farmerId,
+            barangay: brgy,
+            totalAreaHa: double.parse((areaHa + 0.6).toStringAsFixed(2)),
+            soilType: const ['Clay loam', 'Loam', 'Sandy loam'][member % 3],
+            previousCrops: [cropId],
+            createdAt: daysAgo(95),
+          ));
+        }
+
         declarations.add(CropDeclaration(
           id: 'decl-bg-$member',
-          farmerId: 'bg-farmer-$member',
-          farmId: 'bg-farm-$member',
+          farmerId: farmerId,
+          farmId: farmId,
           cropId: cropId,
           variety: crop.name,
           areaHa: areaHa,
@@ -220,9 +364,11 @@ class DemoSeed {
               harvest.subtract(Duration(days: crop.growthDurationDays)),
           expectedHarvestDate: harvest,
           expectedYieldKg: areaHa * crop.baselineYieldPerHa,
-          barangay: barangays[member % barangays.length],
+          barangay: brgy,
           status: DeclarationStatus.active,
           projectedPricePerKg: crop.baselinePricePerKg,
+          bagsakanId: targetBagsakan,
+          recordedBy: member <= 6 ? technicianId : null,
           createdAt: daysAgo(40),
         ));
       }
@@ -468,7 +614,7 @@ class DemoSeed {
       ),
     ];
 
-    // ── Production report (realised P&L for the okra project) ──────────────
+    // ── Production report (realised P&L for the okra project + past season) ─
     final productionReports = <ProductionReport>[
       ProductionReport(
         id: 'prod-juan-okra',
@@ -478,14 +624,51 @@ class DemoSeed {
         actualPricePerKg: 36.75,
         harvestedOn: daysAgo(90),
         lossKg: 200,
-        // Sold to the association rather than the bagsakan — the buy-back floor
-        // price beat the trading post that week.
-        soldToChannel: SalesChannel.cooperative,
-        buyerName: 'TVGA Buy-back Program',
+        soldToChannel: SalesChannel.bagsakan,
+        buyerName: 'Tubungan Municipal Bagsakan',
+        bagsakanId: bagsakanTubunganId,
         notes: 'Good season; minor rejects from fruit borer.',
         createdAt: daysAgo(90),
       ),
+      for (var k = 1; k <= 8; k++)
+        ProductionReport(
+          id: 'prod-past-$k',
+          declarationId: 'decl-past-$k',
+          farmerId: 'bg-farmer-$k',
+          actualYieldKg: 2400 + (k * 350),
+          actualPricePerKg: 38 + (k % 6),
+          harvestedOn: daysAgo(30 + k * 4),
+          lossKg: 80,
+          soldToChannel: SalesChannel.bagsakan,
+          buyerName: bagsakans[k % bagsakans.length].name,
+          bagsakanId: bagsakans[k % bagsakans.length].id,
+          recordedBy: technicianId,
+          notes: 'Recorded by technician during post-harvest interview.',
+          createdAt: daysAgo(30 + k * 4),
+        ),
     ];
+
+    for (var k = 1; k <= 8; k++) {
+      final crop = CropCatalog.crops[k % CropCatalog.crops.length];
+      declarations.add(CropDeclaration(
+        id: 'decl-past-$k',
+        farmerId: 'bg-farmer-$k',
+        farmId: 'bg-farm-$k',
+        cropId: crop.id,
+        variety: crop.name,
+        areaHa: 0.45,
+        plantingDate: daysAgo(30 + k * 4 + crop.growthDurationDays),
+        expectedHarvestDate: daysAgo(30 + k * 4),
+        expectedYieldKg: 2500 + (k * 350),
+        barangay: barangays[k % barangays.length],
+        status: DeclarationStatus.harvested,
+        projectedPricePerKg: crop.baselinePricePerKg,
+        bagsakanId: bagsakans[k % bagsakans.length].id,
+        recordedBy: technicianId,
+        notes: 'Last harvest recorded during technician interview.',
+        createdAt: daysAgo(30 + k * 4 + crop.growthDurationDays),
+      ));
+    }
 
     // ── Cooperative demand ─────────────────────────────────────────────────
     // Declared demand takes precedence over the municipal baseline, so the
@@ -555,6 +738,8 @@ class DemoSeed {
     // ── Persist ────────────────────────────────────────────────────────────
     await cache.writeList('profiles', profiles.map((e) => e.toMap()).toList());
     await cache.writeList('cooperatives', [cooperative.toMap()]);
+    await cache.writeList(
+        'bagsakans', bagsakans.map((e) => e.toMap()).toList());
     await cache.writeList('farms', farms.map((e) => e.toMap()).toList());
     await cache.writeList(
         'crop_declarations', declarations.map((e) => e.toMap()).toList());

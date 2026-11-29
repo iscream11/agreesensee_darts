@@ -203,6 +203,18 @@ class _DemoAccountsCard extends StatelessWidget {
             onTap: () => onPick('farmer@agrisense.ph'),
           ),
           _DemoTile(
+            icon: Icons.assignment_ind,
+            title: 'Rosario Beltran — Agri Technician',
+            email: 'technician@agrisense.ph',
+            onTap: () => onPick('technician@agrisense.ph'),
+          ),
+          _DemoTile(
+            icon: Icons.admin_panel_settings_outlined,
+            title: 'Roberto Aquino — MAO Admin',
+            email: 'mao@agrisense.ph',
+            onTap: () => onPick('mao@agrisense.ph'),
+          ),
+          _DemoTile(
             icon: Icons.groups,
             title: 'Maria Santos — Cooperative',
             email: 'coop@agrisense.ph',

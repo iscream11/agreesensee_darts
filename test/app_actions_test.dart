@@ -4,12 +4,14 @@ import 'dart:io';
 import 'package:agrisense/core/config/app_config.dart';
 import 'package:agrisense/core/logic/financial_engine.dart';
 import 'package:agrisense/data/agronomy_dataset.dart';
+import 'package:agrisense/models/bagsakan.dart';
 import 'package:agrisense/models/crop_declaration.dart';
 import 'package:agrisense/models/enums.dart';
 import 'package:agrisense/models/expense.dart';
 import 'package:agrisense/models/logbook_entry.dart';
 import 'package:agrisense/providers/app_actions.dart';
 import 'package:agrisense/providers/core_providers.dart';
+import 'package:agrisense/providers/data_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -283,6 +285,51 @@ void main() {
         pending.any((a) => a.scheduledOn.isAfter(DateTime(2026, 6, 20))),
         isTrue,
       );
+    });
+  });
+
+  group('Technician bagsakan & farmer interview registration', () {
+    test(
+        'technician adds a bagsakan, registers a farmer with last harvest, and sets expected bagsakan',
+        () async {
+      final bagsakan = await actions.saveBagsakan(
+        const Bagsakan(
+          id: 'bag-1',
+          name: 'Tubungan Bagsakan',
+          barangay: 'Zone I (Poblacion)',
+          capacityTons: 60,
+          cropDemandTons: {'okra': 12, 'tomato': 15},
+        ),
+      );
+      expect(bagsakan.id, 'bag-1');
+
+      final farmer = await actions.registerFarmerFromInterview(
+        firstName: 'Pedro',
+        lastName: 'Penduko',
+        email: 'pedro@agrisense.ph',
+        password: 'password123',
+        barangay: 'Igpaho',
+        farmAreaHa: 1.2,
+        rsbsaNumber: '06-30-79-001-999999',
+        defaultBagsakanId: 'bag-1',
+        lastHarvestCropId: 'okra',
+        lastHarvestYieldKg: 3500,
+        lastHarvestPricePerKg: 36,
+        lastHarvestBagsakanId: 'bag-1',
+      );
+
+      expect(farmer.isVerified, isTrue);
+      expect(farmer.defaultBagsakanId, 'bag-1');
+
+      final expectedBagsakan = await container
+          .read(expectedBagsakanForFarmerProvider(farmer.id).future);
+      expect(expectedBagsakan, 'bag-1');
+
+      final summaries =
+          await container.read(bagsakanSaturationProvider.future);
+      expect(summaries, hasLength(1));
+      final okraCell = summaries.single.forCrop('okra')!;
+      expect(okraCell.deliveredSupplyTons, closeTo(3.5, 1e-6));
     });
   });
 }

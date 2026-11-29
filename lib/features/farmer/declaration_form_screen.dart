@@ -14,6 +14,7 @@ import '../../data/agronomy_dataset.dart';
 import '../../models/crop_declaration.dart';
 import '../../models/enums.dart';
 import '../../models/farm.dart';
+import '../../models/profile.dart';
 import '../../providers/app_actions.dart';
 import '../../providers/auth_controller.dart';
 import '../../providers/core_providers.dart';
@@ -31,9 +32,17 @@ import 'widgets/pre_declaration_risk_panel.dart';
 /// the risk panel is the only thing standing between a farmer and planting into
 /// a glut, so it sits directly under the crop picker and updates live.
 class DeclarationFormScreen extends ConsumerStatefulWidget {
-  const DeclarationFormScreen({super.key, this.existing});
+  const DeclarationFormScreen({
+    super.key,
+    this.existing,
+    this.targetFarmer,
+  });
 
   final CropDeclaration? existing;
+
+  /// When non-null, a Technician / MAO is encoding this crop declaration on
+  /// behalf of [targetFarmer].
+  final Profile? targetFarmer;
 
   @override
   ConsumerState<DeclarationFormScreen> createState() =>
@@ -49,10 +58,15 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
   String? _variety;
   DateTime _plantingDate = DateTime.now();
   String? _barangay;
+  String? _bagsakanId;
+  bool _bagsakanInitialized = false;
   final Set<String> _companions = {};
   bool _submitting = false;
 
   bool get _isEdit => widget.existing != null;
+
+  Profile? get _effectiveFarmer =>
+      widget.targetFarmer ?? ref.read(currentProfileProvider);
 
   AgronomyDataset get _agronomy => ref.read(agronomyDatasetProvider);
 
@@ -67,9 +81,13 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
       _notes.text = e.notes ?? '';
       _plantingDate = e.plantingDate;
       _barangay = e.barangay;
+      _bagsakanId = e.bagsakanId;
+      _bagsakanInitialized = e.bagsakanId != null;
       _companions.addAll(e.companionCropIds);
     } else {
-      _barangay = ref.read(currentProfileProvider)?.barangay;
+      final farmer = _effectiveFarmer;
+      _barangay = farmer?.barangay;
+      _bagsakanId = farmer?.defaultBagsakanId;
       _variety = _defaultVarietyFor(_cropId);
     }
   }
@@ -123,9 +141,33 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
       _toast('Please select a variety');
       return;
     }
-    final profile = ref.read(currentProfileProvider);
-    final farm = await ref.read(primaryFarmProvider.future);
-    if (profile == null) return;
+    final signedIn = ref.read(currentProfileProvider);
+    final farmer = widget.targetFarmer ?? signedIn;
+    if (farmer == null) return;
+
+    Farm? farm;
+    if (widget.targetFarmer != null) {
+      final farms =
+          await ref.read(farmsForFarmerProvider(farmer.id).future);
+      if (farms.isNotEmpty) {
+        farm = farms.first;
+      } else {
+        // Automatically provision a farm parcel for the interviewed farmer.
+        farm = await ref.read(appActionsProvider).saveFarm(
+              Farm(
+                id: IdGen.uuid(),
+                ownerId: farmer.id,
+                barangay: _barangay!,
+                totalAreaHa: (_areaValue * 1.5).clamp(0.5, 50.0),
+                soilType: 'Clay loam',
+                createdAt: DateTime.now(),
+              ),
+            );
+      }
+    } else {
+      farm = await ref.read(primaryFarmProvider.future);
+    }
+
     if (farm == null) {
       _toast('Set up your farm profile first (Account tab).');
       return;
@@ -140,9 +182,11 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
     setState(() => _submitting = true);
     try {
       final base = widget.existing;
+      final isTechnicianRecording =
+          signedIn != null && signedIn.id != farmer.id;
       final declaration = CropDeclaration(
         id: base?.id ?? IdGen.uuid(),
-        farmerId: profile.id,
+        farmerId: farmer.id,
         farmId: farm.id,
         cropId: _cropId,
         variety: _variety!,
@@ -158,6 +202,8 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
         barangay: _barangay!,
         status: base?.status ?? DeclarationStatus.active,
         companionCropIds: _companions.toList(),
+        bagsakanId: _bagsakanId,
+        recordedBy: isTechnicianRecording ? signedIn.id : base?.recordedBy,
         notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
         createdAt: base?.createdAt ?? DateTime.now(),
         updatedAt: DateTime.now(),
@@ -265,7 +311,37 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
     final agronomy = ref.watch(agronomyDatasetProvider);
     final varieties = agronomy.varietiesFor(_cropId);
     final companionOptions = CropCatalog.crops.where((c) => c.id != _cropId);
-    final farmAsync = ref.watch(primaryFarmProvider);
+    final farmer = widget.targetFarmer ?? ref.watch(currentProfileProvider);
+    final farmAsync = widget.targetFarmer != null
+        ? ref
+            .watch(farmsForFarmerProvider(widget.targetFarmer!.id))
+            .whenData((list) => list.isEmpty ? null : list.first)
+        : ref.watch(primaryFarmProvider);
+
+    final bagsakans = ref.watch(bagsakansProvider).valueOrNull ?? const [];
+    final bagsakanSummaries =
+        ref.watch(bagsakanSaturationProvider).valueOrNull ?? const [];
+    if (farmer != null && !_bagsakanInitialized) {
+      final inferred = ref
+          .watch(expectedBagsakanForFarmerProvider(farmer.id))
+          .valueOrNull;
+      if (inferred != null) {
+        _bagsakanId = inferred;
+        _bagsakanInitialized = true;
+      } else if (bagsakans.isNotEmpty && _bagsakanId == null) {
+        _bagsakanId = bagsakans.first.id;
+      }
+    }
+
+    BagsakanSaturationSummary? selectedBagsakanSummary;
+    if (_bagsakanId != null) {
+      for (final s in bagsakanSummaries) {
+        if (s.bagsakan.id == _bagsakanId) {
+          selectedBagsakanSummary = s;
+          break;
+        }
+      }
+    }
 
     // Current municipal saturation per crop, so the picker can flag which crops
     // are already oversupplied before the farmer commits to one.
@@ -294,12 +370,69 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
 
     return Scaffold(
       appBar: AppBar(
-          title: Text(_isEdit ? 'Edit Declaration' : 'Declare a Crop')),
+        title: Text(_isEdit
+            ? 'Edit Declaration'
+            : widget.targetFarmer != null
+                ? 'Record Planting • ${widget.targetFarmer!.fullName}'
+                : 'Declare a Crop'),
+      ),
       body: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
+            if (widget.targetFarmer != null) ...[
+              _TechnicianEncodingBanner(farmer: widget.targetFarmer!),
+              const SizedBox(height: 14),
+            ],
+            if (bagsakans.isNotEmpty) ...[
+              AppDropdown<String>(
+                label: 'Expected Bagsakan (next harvest drop-off)',
+                value: bagsakans.any((b) => b.id == _bagsakanId)
+                    ? _bagsakanId
+                    : bagsakans.first.id,
+                prefixIcon: Icons.storefront_outlined,
+                items: bagsakans.map((b) => b.id).toList(),
+                itemLabel: (id) {
+                  final b = bagsakans.firstWhere((e) => e.id == id);
+                  return '${b.name} (${b.barangay})';
+                },
+                onChanged: (v) {
+                  if (v == null) return;
+                  setState(() {
+                    _bagsakanId = v;
+                    _bagsakanInitialized = true;
+                  });
+                },
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  const Icon(Icons.history,
+                      size: 13, color: AppColors.primary),
+                  const SizedBox(width: 5),
+                  Expanded(
+                    child: Text(
+                      'Pre-filled from last harvest drop-off so the system can '
+                      'project next-cycle supply vs. demand at this bagsakan.',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color:
+                              Theme.of(context).colorScheme.onSurfaceVariant),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              if (selectedBagsakanSummary != null) ...[
+                _BagsakanCropOutlookCard(
+                  summary: selectedBagsakanSummary,
+                  cropId: _cropId,
+                  additionalYieldTons:
+                      (risk?.expectedYieldKg ?? _fallbackYield()) / 1000.0,
+                ),
+                const SizedBox(height: 14),
+              ],
+            ],
             AppDropdown<String>(
               label: 'Crop',
               value: _cropId,
@@ -773,6 +906,165 @@ class _SaturationLegend extends StatelessWidget {
         item(AppColors.riskModerate, 'Near limit'),
         item(AppColors.riskHigh, 'Oversupplied'),
       ],
+    );
+  }
+}
+
+/// Banner shown when a Technician or MAO is encoding a planting record on
+/// behalf of a farmer.
+class _TechnicianEncodingBanner extends StatelessWidget {
+  const _TechnicianEncodingBanner({required this.farmer});
+  final Profile farmer;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppColors.primary.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.assignment_ind, color: AppColors.primary, size: 20),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Encoding on behalf of ${farmer.fullName}',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w700, fontSize: 13)),
+                Text(
+                  'Brgy. ${farmer.barangay ?? '—'}'
+                  '${farmer.rsbsaNumber != null ? ' • RSBSA ${farmer.rsbsaNumber}' : ''}',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Live per-bagsakan supply vs. demand card for the currently selected crop.
+/// Answers: "Okay lang bala magtanom subong ka certain nga crop kay gamay
+/// palang man sanda kag indi pa ma oversupply ang bagsakan?"
+class _BagsakanCropOutlookCard extends StatelessWidget {
+  const _BagsakanCropOutlookCard({
+    required this.summary,
+    required this.cropId,
+    required this.additionalYieldTons,
+  });
+
+  final BagsakanSaturationSummary summary;
+  final String cropId;
+  final double additionalYieldTons;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cell = summary.forCrop(cropId);
+    if (cell == null) return const SizedBox.shrink();
+
+    final projectedWithThis =
+        cell.expectedSupplyTons + (additionalYieldTons > 0 ? additionalYieldTons : 0);
+    final projectedIndex =
+        cell.demandTons <= 0 ? 0.0 : projectedWithThis / cell.demandTons;
+    final level = SaturationEngine.levelForIndex(projectedIndex);
+
+    final color = switch (level) {
+      SaturationLevel.low => AppColors.success,
+      SaturationLevel.moderate => AppColors.riskModerate,
+      SaturationLevel.high => AppColors.riskHigh,
+    };
+
+    final headline = switch (level) {
+      SaturationLevel.low =>
+        'Low supply vs. demand — Good to plant (${(projectedIndex * 100).round()}% of bagsakan demand)',
+      SaturationLevel.moderate =>
+        'Near demand balance at ${summary.bagsakan.name} (${(projectedIndex * 100).round()}%)',
+      SaturationLevel.high =>
+        'Possible oversupply at ${summary.bagsakan.name} (${(projectedIndex * 100).round()}% of demand)',
+    };
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                level == SaturationLevel.high
+                    ? Icons.warning_amber_rounded
+                    : Icons.storefront,
+                size: 18,
+                color: color,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '${summary.bagsakan.name} • ${cell.cropName}',
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w800, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            headline,
+            style: TextStyle(
+                fontSize: 12, fontWeight: FontWeight.w700, color: color),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 14,
+            runSpacing: 4,
+            children: [
+              Text(
+                'Expected supply: ${Fmt.tons(cell.expectedSupplyTons)} '
+                '(${cell.farmerCount} farmer${cell.farmerCount == 1 ? '' : 's'})',
+                style: theme.textTheme.labelSmall,
+              ),
+              Text(
+                'Bagsakan demand: ${Fmt.tons(cell.demandTons)}',
+                style: theme.textTheme.labelSmall
+                    ?.copyWith(fontWeight: FontWeight.w700),
+              ),
+              if (cell.deliveredSupplyTons > 0)
+                Text(
+                  'Past deliveries recorded: ${Fmt.tons(cell.deliveredSupplyTons)}',
+                  style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant),
+                ),
+            ],
+          ),
+          if (summary.lowSupplyCrops.isNotEmpty &&
+              level == SaturationLevel.high) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Open demand at this bagsakan: '
+              '${summary.lowSupplyCrops.take(4).map((c) => c.cropName).join(', ')}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: AppColors.success,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

@@ -149,3 +149,10 @@ final barangayAssignmentRepositoryProvider =
     cache: ref.watch(localCacheProvider),
   ),
 );
+
+final bagsakanRepositoryProvider = Provider<BagsakanRepository>(
+  (ref) => BagsakanRepository(
+    client: ref.watch(supabaseClientProvider),
+    cache: ref.watch(localCacheProvider),
+  ),
+);

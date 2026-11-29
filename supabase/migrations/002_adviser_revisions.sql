@@ -224,11 +224,13 @@ create index if not exists planned_decl_idx   on public.planned_activities(decla
 create index if not exists planned_due_idx    on public.planned_activities(scheduled_on)
   where status = 'pending';
 
-alter table public.logbook_entries
-  add constraint logbook_planned_fk
-  foreign key (planned_activity_id)
-  references public.planned_activities(id) on delete set null
-  not valid;
+do $$ begin
+  alter table public.logbook_entries
+    add constraint logbook_planned_fk
+    foreign key (planned_activity_id)
+    references public.planned_activities(id) on delete set null
+    not valid;
+exception when duplicate_object then null; end $$;
 
 comment on table public.planned_activities is
   'Crop protocol expanded against a real planting date — when to fertilise, '
@@ -308,12 +310,54 @@ create index if not exists production_channel_idx
   on public.production_reports(sold_to_channel);
 
 -- =============================================================================
--- 9. Grants (RLS stays disabled; access is governed at the application layer)
+-- 9. Bagsakan hubs & Technician field recording (mobile)
+-- =============================================================================
+
+create table if not exists public.bagsakans (
+  id                uuid primary key default gen_random_uuid(),
+  name              text not null,
+  barangay          text not null,
+  contact_person    text,
+  contact_number    text,
+  capacity_tons     numeric not null default 50,
+  crop_demand_tons  jsonb not null default '{}'::jsonb,
+  created_by        uuid,
+  notes             text,
+  created_at        timestamptz not null default now()
+);
+create index if not exists bagsakans_barangay_idx on public.bagsakans(barangay);
+alter table public.bagsakans disable row level security;
+
+alter table public.profiles
+  add column if not exists default_bagsakan_id uuid
+    references public.bagsakans(id) on delete set null;
+
+alter table public.crop_declarations
+  add column if not exists bagsakan_id uuid
+    references public.bagsakans(id) on delete set null,
+  add column if not exists recorded_by uuid;
+alter table public.crop_declarations
+  drop constraint if exists crop_declarations_recorded_by_fkey;
+create index if not exists decl_bagsakan_idx
+  on public.crop_declarations(bagsakan_id);
+
+alter table public.production_reports
+  add column if not exists bagsakan_id uuid
+    references public.bagsakans(id) on delete set null,
+  add column if not exists recorded_by uuid;
+alter table public.production_reports
+  drop constraint if exists production_reports_recorded_by_fkey;
+create index if not exists production_bagsakan_idx
+  on public.production_reports(bagsakan_id);
+
+-- =============================================================================
+-- 10. Grants (RLS stays disabled; access is governed at the application layer)
 -- =============================================================================
 
 grant usage on schema public to anon, authenticated;
 grant select, insert, update, delete
   on public.planned_activities,
      public.demand_signals,
-     public.barangay_assignments
+     public.barangay_assignments,
+     public.bagsakans
   to anon, authenticated;

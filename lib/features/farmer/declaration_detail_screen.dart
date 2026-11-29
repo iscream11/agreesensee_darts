@@ -40,10 +40,10 @@ class DeclarationDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final declarations = ref.watch(declarationsProvider);
+    final declarations = ref.watch(allDeclarationsProvider);
     return AsyncValueView(
       value: declarations,
-      onRetry: () => ref.invalidate(declarationsProvider),
+      onRetry: () => ref.invalidate(allDeclarationsProvider),
       data: (list) {
         CropDeclaration? declaration;
         for (final d in list) {
@@ -165,6 +165,21 @@ class _OverviewTab extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final saturationAsync = ref.watch(saturationProvider);
+    final bagsakans = ref.watch(bagsakansProvider).valueOrNull ?? const [];
+    final expectedBagsakanId = declaration.bagsakanId ??
+        ref
+            .watch(expectedBagsakanForFarmerProvider(declaration.farmerId))
+            .valueOrNull;
+    String? expectedBagsakanName;
+    if (expectedBagsakanId != null) {
+      for (final b in bagsakans) {
+        if (b.id == expectedBagsakanId) {
+          expectedBagsakanName = b.name;
+          break;
+        }
+      }
+    }
+
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -178,6 +193,11 @@ class _OverviewTab extends ConsumerWidget {
               InfoRow(label: 'Variety', value: declaration.variety),
               InfoRow(label: 'Area', value: Fmt.area(declaration.areaHa)),
               InfoRow(label: 'Barangay', value: declaration.barangay),
+              if (expectedBagsakanName != null)
+                InfoRow(
+                    label: 'Expected Bagsakan',
+                    value: expectedBagsakanName,
+                    icon: Icons.storefront_outlined),
               InfoRow(
                   label: 'Planting date',
                   value: Fmt.date(declaration.plantingDate)),
@@ -190,6 +210,10 @@ class _OverviewTab extends ConsumerWidget {
               InfoRow(
                   label: 'Projected price',
                   value: '${Fmt.peso(declaration.effectivePricePerKg)}/kg'),
+              if (declaration.recordedBy != null)
+                const InfoRow(
+                    label: 'Recorded by',
+                    value: 'Agricultural Technician (Field Visit)'),
               if (declaration.companionCropIds.isNotEmpty)
                 InfoRow(
                     label: 'Intercropping',

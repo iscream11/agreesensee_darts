@@ -1,4 +1,5 @@
 import '../core/cache/local_cache.dart';
+import '../models/bagsakan.dart';
 import '../models/barangay_assignment.dart';
 import '../models/calamity_report.dart';
 import '../models/cooperative.dart';
@@ -27,6 +28,8 @@ class FarmRepository extends SyncedRepository<Farm> {
 
   Future<List<Farm>> forOwner(String ownerId) =>
       fetchAll(column: 'owner_id', equals: ownerId, orderBy: 'created_at');
+
+  Future<List<Farm>> all() => fetchAll(orderBy: 'created_at');
 }
 
 /// Crop declarations (`crop_declarations` table).
@@ -92,6 +95,8 @@ class ProductionRepository extends SyncedRepository<ProductionReport> {
 
   Future<List<ProductionReport>> forFarmer(String farmerId) =>
       fetchAll(column: 'farmer_id', equals: farmerId, orderBy: 'harvested_on');
+
+  Future<List<ProductionReport>> all() => fetchAll(orderBy: 'harvested_on');
 
   Future<ProductionReport?> forDeclaration(String declarationId) async {
     final list =
@@ -259,4 +264,30 @@ class BarangayAssignmentRepository
 
   Future<List<BarangayAssignment>> forBarangay(String barangay) =>
       fetchAll(column: 'barangay', equals: barangay);
+}
+
+/// Bagsakan trading posts (`bagsakans` table) — registered by technicians/MAO
+/// based on farmer interviews to track per-bagsakan supply vs. demand.
+class BagsakanRepository extends SyncedRepository<Bagsakan> {
+  BagsakanRepository({required super.client, required LocalCache cache})
+      : super(
+          table: 'bagsakans',
+          store: CollectionStore<Bagsakan>(
+            cache: cache,
+            key: 'bagsakans',
+            toMap: (b) => b.toMap(),
+            fromMap: Bagsakan.fromMap,
+            idOf: (b) => b.id,
+          ),
+        );
+
+  Future<List<Bagsakan>> all() => fetchAll(orderBy: 'name', ascending: true);
+
+  Future<Bagsakan?> byId(String id) async {
+    final list = await all();
+    for (final b in list) {
+      if (b.id == id) return b;
+    }
+    return null;
+  }
 }

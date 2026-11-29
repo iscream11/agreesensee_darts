@@ -17,6 +17,8 @@ class ProductionReport extends Equatable {
     this.lossKg = 0,
     this.soldToChannel = SalesChannel.bagsakan,
     this.buyerName,
+    this.bagsakanId,
+    this.recordedBy,
     this.notes,
     this.createdAt,
   });
@@ -39,6 +41,13 @@ class ProductionReport extends Equatable {
   /// Name of the buyer/trader, when the farmer knows it.
   final String? buyerName;
 
+  /// ID of the specific Bagsakan (trading post) where produce was delivered.
+  final String? bagsakanId;
+
+  /// Profile ID of the Technician / MAO who recorded this harvest on behalf of
+  /// the farmer (e.g. from field interview of last harvest).
+  final String? recordedBy;
+
   final String? notes;
   final DateTime? createdAt;
 
@@ -54,6 +63,8 @@ class ProductionReport extends Equatable {
         soldToChannel:
             SalesChannel.fromWire(asStringOrNull(map['sold_to_channel'])),
         buyerName: asStringOrNull(map['buyer_name']),
+        bagsakanId: asStringOrNull(map['bagsakan_id']),
+        recordedBy: asStringOrNull(map['recorded_by']),
         notes: asStringOrNull(map['notes']),
         createdAt: asDate(map['created_at']),
       );
@@ -68,11 +79,15 @@ class ProductionReport extends Equatable {
         'loss_kg': lossKg,
         'sold_to_channel': soldToChannel.wire,
         'buyer_name': buyerName,
+        'bagsakan_id': ?bagsakanId,
+        'recorded_by': ?recordedBy,
         'notes': notes,
         'created_at': dateToWire(createdAt),
       };
 
   double get actualRevenue => actualYieldKg * actualPricePerKg;
+
+  double get actualYieldTons => actualYieldKg / 1000.0;
 
   /// True when this harvest left the municipality's monitored supply chain.
   bool get leftMunicipality => soldToChannel.leavesMunicipality;
@@ -87,5 +102,7 @@ class ProductionReport extends Equatable {
         lossKg,
         soldToChannel,
         buyerName,
+        bagsakanId,
+        recordedBy,
       ];
 }
