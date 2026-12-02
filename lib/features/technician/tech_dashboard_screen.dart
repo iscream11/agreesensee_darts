@@ -4,14 +4,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/logic/saturation_engine.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/rsbsa.dart';
 import '../../core/widgets/async_value_view.dart';
-import '../../core/widgets/metric_tile.dart';
 import '../../core/widgets/section_card.dart';
 import '../../core/widgets/status_chip.dart';
+import '../../models/enums.dart';
 import '../../models/profile.dart';
 import '../../providers/auth_controller.dart';
 import '../../providers/data_providers.dart';
 import '../farmer/declaration_form_screen.dart';
+import '../shared/farmer_verification_actions.dart';
+import '../shared/registry_widgets.dart';
 import 'tech_bagsakan_screen.dart';
 import 'tech_farmers_screen.dart';
 
@@ -27,20 +30,15 @@ class TechDashboardScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = ref.watch(currentProfileProvider);
     final summariesAsync = ref.watch(bagsakanSaturationProvider);
+    final registryAsync = ref.watch(registrySummaryProvider);
     final farmers = ref.watch(allFarmersProvider).valueOrNull ?? const [];
-    final declarations =
-        ref.watch(allDeclarationsProvider).valueOrNull ?? const [];
-    final reports =
-        ref.watch(allProductionReportsProvider).valueOrNull ?? const [];
-
-    final activeDecls = declarations.where((d) => d.status.isActive).toList();
-    final totalDeliveredTons =
-        reports.fold<double>(0, (s, r) => s + r.actualYieldTons);
 
     return Scaffold(
       body: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(allFarmersProvider);
+          ref.invalidate(allStaffProvider);
+          ref.invalidate(allFarmsProvider);
           ref.invalidate(allDeclarationsProvider);
           ref.invalidate(allProductionReportsProvider);
           ref.invalidate(bagsakansProvider);
@@ -85,41 +83,18 @@ class TechDashboardScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    MetricGrid(
-                      columns: 2,
-                      children: [
-                        MetricTile(
-                          label: 'Registered farmers',
-                          value: '${farmers.length}',
-                          icon: Icons.groups,
-                          color: AppColors.primary,
-                          caption: 'verified in roster',
-                        ),
-                        MetricTile(
-                          label: 'Active plantings',
-                          value: '${activeDecls.length}',
-                          icon: Icons.grass,
-                          color: AppColors.secondary,
-                          caption: 'gn tanom (standing)',
-                        ),
-                        MetricTile(
-                          label: 'Bagsakan hubs',
-                          value:
-                              '${summariesAsync.valueOrNull?.length ?? 0}',
-                          icon: Icons.storefront,
-                          color: AppColors.info,
-                          caption: 'monitored trading posts',
-                        ),
-                        MetricTile(
-                          label: 'Recorded deliveries',
-                          value: Fmt.tons(totalDeliveredTons),
-                          icon: Icons.local_shipping,
-                          color: AppColors.tertiary,
-                          caption: '${reports.length} gn bagsak records',
-                        ),
-                      ],
+                    AsyncValueView(
+                      value: registryAsync,
+                      onRetry: () => ref.invalidate(registrySummaryProvider),
+                      data: (s) => RegistryMetricGrid(summary: s),
                     ),
                     const SizedBox(height: 16),
+                    if (registryAsync.valueOrNull != null) ...[
+                      _PendingVerificationCard(farmers: farmers),
+                      RegistryIssuesCard(
+                          summary: registryAsync.valueOrNull!, limit: 4),
+                      const SizedBox(height: 16),
+                    ],
                     _FieldQuickActionsCard(
                       farmers: farmers,
                       onNavigateTab: onNavigateTab,
@@ -177,7 +152,7 @@ class _FieldQuickActionsCard extends ConsumerWidget {
               title: Text(f.fullName,
                   style: const TextStyle(fontWeight: FontWeight.w700)),
               subtitle: Text('Brgy. ${f.barangay ?? '—'}'
-                  '${f.rsbsaNumber != null ? ' • RSBSA ${f.rsbsaNumber}' : ''}'),
+                  '${f.rsbsaNumber != null ? ' • RSBSA ${Rsbsa.displayLabel(f.rsbsaNumber!)}' : ''}'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.of(ctx).pop(f),
             ),
@@ -306,17 +281,39 @@ class _PlantingClearanceCard extends StatelessWidget {
                               fontWeight: FontWeight.w800, fontSize: 14),
                         ),
                       ),
-                      StatusChip.saturation(s.overallLevel, dense: true),
+                      // With no demand on record there is nothing to rate
+                      // supply against, so no level is shown (an index of 0
+                      // would otherwise read as "Low" — safe to plant).
+                      if (s.hasRecordedDemand)
+                        StatusChip.saturation(s.overallLevel, dense: true),
                     ],
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Expected supply: ${Fmt.tons(s.totalExpectedSupplyTons)} vs '
-                    'Demand: ${Fmt.tons(s.totalDemandTons)} • '
-                    'Recorded past deliveries: ${Fmt.tons(s.totalDeliveredTons)}',
+                    s.hasRecordedDemand
+                        ? 'Expected supply of crops with recorded demand: '
+                            '${Fmt.tons(s.comparableSupplyTons)} vs demand '
+                            '${Fmt.tons(s.totalDemandTons)} • Recorded past '
+                            'deliveries: ${Fmt.tons(s.totalDeliveredTons)}'
+                        : 'No demand recorded at this bagsakan, so supply '
+                            'cannot be rated. Expected supply: '
+                            '${Fmt.tons(s.totalExpectedSupplyTons)} • Recorded '
+                            'past deliveries: '
+                            '${Fmt.tons(s.totalDeliveredTons)}',
                     style: theme.textTheme.labelSmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant),
                   ),
+                  if (s.hasRecordedDemand &&
+                      s.cropsWithoutDemand
+                          .any((c) => c.expectedSupplyTons > 0)) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Not rated (no demand recorded): '
+                      '${s.cropsWithoutDemand.where((c) => c.expectedSupplyTons > 0).map((c) => '${c.cropName} ${Fmt.tons(c.expectedSupplyTons)}').join(', ')}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.outline),
+                    ),
+                  ],
                   if (s.lowSupplyCrops.isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Text(
@@ -376,7 +373,7 @@ class _PlantingClearanceCard extends StatelessWidget {
                                     AppColors.riskHigh.withValues(alpha: 0.3)),
                             label: Text(
                               '${c.cropName}: ${Fmt.tons(c.expectedSupplyTons)} / ${Fmt.tons(c.demandTons)} '
-                              '(${c.farmerCount} farmers)',
+                              '(${c.farmerCount} farmer${c.farmerCount == 1 ? '' : 's'})',
                               style: const TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w700,
@@ -392,6 +389,57 @@ class _PlantingClearanceCard extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Farmers who gave an RSBSA number that nobody has confirmed yet.
+class _PendingVerificationCard extends StatelessWidget {
+  const _PendingVerificationCard({required this.farmers});
+  final List<Profile> farmers;
+
+  @override
+  Widget build(BuildContext context) {
+    final pending = farmers
+        .where((f) => f.verification == AccountVerification.pending)
+        .toList();
+    if (pending.isEmpty) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: SectionCard(
+        title: 'Awaiting RSBSA verification (${pending.length})',
+        subtitle: 'Check each number against the registry or the farmer\'s '
+            'RSBSA ID',
+        icon: Icons.hourglass_top,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final f in pending.take(5))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(f.fullName,
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(
+                      'RSBSA ${f.rsbsaNumber == null ? 'not given' : Rsbsa.displayLabel(f.rsbsaNumber!)} • Brgy. '
+                      '${f.barangay ?? 'not recorded'} • registered '
+                      '${f.createdAt != null ? Fmt.dateShort(f.createdAt) : '(date not recorded)'}',
+                      style: theme.textTheme.labelSmall,
+                    ),
+                    FarmerVerificationActions(farmer: f),
+                  ],
+                ),
+              ),
+            if (pending.length > 5)
+              Text('${pending.length - 5} more in the Farmers tab '
+                  '(filter: Pending Verification).',
+                  style: theme.textTheme.labelSmall),
+          ],
+        ),
       ),
     );
   }

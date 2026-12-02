@@ -11,6 +11,7 @@ import '../../core/widgets/section_card.dart';
 import '../../core/widgets/status_chip.dart';
 import '../../models/enums.dart';
 import '../../providers/data_providers.dart';
+import 'market_outlook_tab.dart';
 import 'suitability_screen.dart';
 
 /// Farmer advisory: crop recommendations (single + intercropping) and harvest
@@ -21,7 +22,7 @@ class AdvisoryScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Advisory'),
@@ -30,6 +31,7 @@ class AdvisoryScreen extends ConsumerWidget {
             tabAlignment: TabAlignment.start,
             tabs: [
               Tab(text: 'Recommendations'),
+              Tab(text: 'Market Outlook'),
               Tab(text: 'Land Suitability'),
               Tab(text: 'Harvest Sync'),
             ],
@@ -38,6 +40,7 @@ class AdvisoryScreen extends ConsumerWidget {
         body: TabBarView(
           children: [
             _RecommendationsTab(),
+            const MarketOutlookTab(),
             const SuitabilityScreen(),
             _HarvestSyncTab(),
           ],
@@ -60,7 +63,9 @@ class _RecommendationsTab extends ConsumerWidget {
         value: recs,
         onRetry: () => ref.invalidate(recommendationsProvider),
         data: (list) {
-          final top = list.take(5).toList();
+          final barangay = list
+              .map((r) => r.suitability?.barangay)
+              .firstWhere((b) => b != null, orElse: () => null);
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -86,8 +91,20 @@ class _RecommendationsTab extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              _SectionTitle('Best single-crop strategies'),
-              for (final r in top) _RecommendationCard(rec: r),
+              _SectionTitle('All crops, best first'),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text(
+                  'All ${list.length} crops tracked by AgriSense'
+                  '${barangay != null ? ' for Brgy. $barangay' : ''}. '
+                  'Yield and net income are what to expect on this land at '
+                  'current prices.',
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant),
+                ),
+              ),
+              for (var i = 0; i < list.length; i++)
+                _RecommendationCard(rec: list[i], rank: i + 1),
               const SizedBox(height: 8),
               _SectionTitle('Intercropping (mix-and-match)'),
               intercrops.maybeWhen(
@@ -126,8 +143,9 @@ class _SectionTitle extends StatelessWidget {
 }
 
 class _RecommendationCard extends StatelessWidget {
-  const _RecommendationCard({required this.rec});
+  const _RecommendationCard({required this.rec, required this.rank});
   final CropRecommendation rec;
+  final int rank;
 
   @override
   Widget build(BuildContext context) {
@@ -147,10 +165,13 @@ class _RecommendationCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(rec.crop.name,
+                      Text('#$rank  ${rec.crop.name}',
                           style: const TextStyle(
                               fontSize: 17, fontWeight: FontWeight.w800)),
-                      Text(rec.crop.category,
+                      Text(
+                          rec.isHighlyRecommended
+                              ? '${rec.crop.category} • Recommended'
+                              : rec.crop.category,
                           style: theme.textTheme.bodySmall?.copyWith(
                               color: theme.colorScheme.onSurfaceVariant)),
                     ],
@@ -166,12 +187,23 @@ class _RecommendationCard extends StatelessWidget {
                 style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant)),
             const SizedBox(height: 8),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
               children: [
                 _Pill(
                     icon: Icons.payments,
-                    label: '≈ ${Fmt.pesoCompact(rec.projectedNetPerHa)}/ha net'),
-                const SizedBox(width: 8),
+                    label: rec.localNetPerHa >= 0
+                        ? '≈ ${Fmt.pesoCompact(rec.localNetPerHa)}/ha net'
+                        : '≈ ${Fmt.pesoCompact(-rec.localNetPerHa)}/ha loss'),
+                _Pill(
+                    icon: Icons.scale,
+                    label:
+                        '≈ ${(rec.expectedYieldPerHa / 1000).toStringAsFixed(1)} t/ha'),
+                _Pill(
+                    icon: Icons.sell_outlined,
+                    label:
+                        '₱${rec.baselinePricePerKg.toStringAsFixed(2)}/kg'),
                 _Pill(
                     icon: Icons.schedule,
                     label: '${rec.crop.growthDurationDays}-day cycle'),

@@ -314,13 +314,34 @@ class SaturationEngine {
     return map;
   }
 
-  /// Infers where [farmerId] is expected to deliver their next harvest based on:
-  /// 1. Their most recent post-harvest [ProductionReport] (`bagsakanId` or
-  ///    matching `buyerName`),
-  /// 2. Their [Profile.defaultBagsakanId] captured during technician interview,
-  /// 3. Their most recent [CropDeclaration.bagsakanId],
-  /// 4. The first registered [Bagsakan] as fallback.
+  /// Infers where [farmerId] is expected to deliver their next harvest, and
+  /// on what evidence. See [expectedBagsakanForFarmer].
   static String? expectedBagsakanIdForFarmer({
+    required String farmerId,
+    required List<Bagsakan> bagsakans,
+    List<ProductionReport> reports = const [],
+    List<CropDeclaration> declarations = const [],
+    Profile? profile,
+  }) =>
+      expectedBagsakanForFarmer(
+        farmerId: farmerId,
+        bagsakans: bagsakans,
+        reports: reports,
+        declarations: declarations,
+        profile: profile,
+      )?.bagsakanId;
+
+  /// Where [farmerId] is expected to deliver their next harvest, from the
+  /// first of these that exists:
+  /// 1. their most recent post-harvest [ProductionReport] (`bagsakanId` or a
+  ///    `buyerName` matching a registered bagsakan),
+  /// 2. the [Profile.defaultBagsakanId] recorded in a technician interview,
+  /// 3. the bagsakan named on their most recent [CropDeclaration].
+  ///
+  /// Null when none of these is recorded. There is deliberately no "first
+  /// bagsakan" fallback: assigning a farmer to a trading post nobody recorded
+  /// would inflate that bagsakan's projected supply with invented volume.
+  static ExpectedBagsakan? expectedBagsakanForFarmer({
     required String farmerId,
     required List<Bagsakan> bagsakans,
     List<ProductionReport> reports = const [],
@@ -338,18 +359,19 @@ class SaturationEngine {
         .toList()
       ..sort((a, b) => b.harvestedOn.compareTo(a.harvestedOn));
     for (final r in farmerReports) {
-      if (r.bagsakanId != null && validIds.contains(r.bagsakanId)) {
-        return r.bagsakanId;
-      }
-      final buyer = r.buyerName?.toLowerCase().trim();
-      if (buyer != null && byLowerName.containsKey(buyer)) {
-        return byLowerName[buyer];
+      final id = (r.bagsakanId != null && validIds.contains(r.bagsakanId))
+          ? r.bagsakanId
+          : byLowerName[r.buyerName?.toLowerCase().trim()];
+      if (id != null) {
+        return ExpectedBagsakan(id, ExpectedBagsakanBasis.lastDelivery,
+            since: r.harvestedOn);
       }
     }
 
     if (profile?.defaultBagsakanId != null &&
         validIds.contains(profile!.defaultBagsakanId)) {
-      return profile.defaultBagsakanId;
+      return ExpectedBagsakan(
+          profile.defaultBagsakanId!, ExpectedBagsakanBasis.interview);
     }
 
     final farmerDecls = declarations
@@ -357,10 +379,14 @@ class SaturationEngine {
         .toList()
       ..sort((a, b) => b.plantingDate.compareTo(a.plantingDate));
     for (final d in farmerDecls) {
-      if (validIds.contains(d.bagsakanId)) return d.bagsakanId;
+      if (validIds.contains(d.bagsakanId)) {
+        return ExpectedBagsakan(
+            d.bagsakanId!, ExpectedBagsakanBasis.declaration,
+            since: d.plantingDate);
+      }
     }
 
-    return bagsakans.first.id;
+    return null;
   }
 
   /// Computes per-bagsakan expected supply (from standing declarations +
@@ -415,11 +441,16 @@ class SaturationEngine {
       if (decl?.bagsakanId != null && validIds.contains(decl!.bagsakanId)) {
         return decl.bagsakanId;
       }
-      if (r.soldToChannel == SalesChannel.bagsakan) {
-        return bagsakans.first.id;
-      }
+      // A sale "to a bagsakan" that names no registered bagsakan cannot be
+      // placed; it is left out rather than credited to an arbitrary one.
       return null;
     }
+
+    // "Past cycle" = the same length of time immediately before the window,
+    // so delivered volume is compared like for like with the forward outlook.
+    final pastStart = w.start.subtract(Duration(days: w.days));
+    bool inPastCycle(DateTime d) =>
+        !d.isBefore(pastStart) && d.isBefore(w.start);
 
     // Group active declarations inside window by (bagsakanId, cropId).
     final expectedTons = <String, Map<String, double>>{};
@@ -441,10 +472,14 @@ class SaturationEngine {
     final deliveredTons = <String, Map<String, double>>{};
     final deliveryCount = <String, int>{};
     for (final r in reports) {
+      if (!inPastCycle(r.harvestedOn)) continue;
       final bId = resolveForReport(r);
       if (bId == null) continue;
-      final cropId =
-          declById[r.declarationId]?.cropId ?? CropCatalog.crops.first.id;
+      // The crop comes from the report's declaration; a report whose
+      // declaration is missing cannot be attributed to a crop, so it is
+      // skipped rather than counted as the first crop in the catalog.
+      final cropId = declById[r.declarationId]?.cropId;
+      if (cropId == null) continue;
       deliveredTons.putIfAbsent(bId, () => {});
       deliveredTons[bId]![cropId] =
           (deliveredTons[bId]![cropId] ?? 0) + r.actualYieldTons;
@@ -457,6 +492,7 @@ class SaturationEngine {
       for (final crop in CropCatalog.crops) {
         final exp = expectedTons[b.id]?[crop.id] ?? 0.0;
         final deliv = deliveredTons[b.id]?[crop.id] ?? 0.0;
+        // Bagsakan demand is recorded per 90-day cycle; scale to the window.
         final dem = b.demandForCropTons(crop.id) * (w.days / 90.0);
         final idx = dem <= 0 ? 0.0 : exp / dem;
         final fCount = farmersPerBagsakanCrop[b.id]?[crop.id]?.length ?? 0;
@@ -469,6 +505,7 @@ class SaturationEngine {
           index: idx,
           level: levelForIndex(idx),
           farmerCount: fCount,
+          demandRecorded: b.hasRecordedDemandFor(crop.id),
         ));
       }
       byCrop.sort((a, b) => b.index.compareTo(a.index));
@@ -494,6 +531,7 @@ class BagsakanCropSupply {
     required this.index,
     required this.level,
     required this.farmerCount,
+    this.demandRecorded = true,
   });
 
   final String bagsakanId;
@@ -502,14 +540,24 @@ class BagsakanCropSupply {
   /// Standing crop volume expected to be dropped off here in the next window.
   final double expectedSupplyTons;
 
-  /// Historical/actual harvest volume recorded as delivered (`gn bagsak`) here.
+  /// Harvest volume recorded as delivered (`gn bagsak`) here during the past
+  /// cycle — the same number of days immediately before the window.
   final double deliveredSupplyTons;
 
-  /// Demand capacity (tons) of this bagsakan for this crop over the window.
+  /// False when no technician recorded this bagsakan's demand for the crop.
+  /// [demandTons] is then 0 and [index] / [level] carry no meaning: the
+  /// supply-vs-demand comparison cannot be made, and the UI says so instead of
+  /// estimating a figure.
+  final bool demandRecorded;
+
+  /// Recorded demand (tons) of this bagsakan for this crop over the window;
+  /// 0 when not recorded (see [demandRecorded]).
   final double demandTons;
 
-  /// Expected supply ÷ demand ratio.
+  /// Expected supply ÷ demand ratio (0 when demand is not recorded).
   final double index;
+
+  /// Risk band. Only meaningful when [demandRecorded].
   final SaturationLevel level;
   final int farmerCount;
 
@@ -547,19 +595,36 @@ class BagsakanSaturationSummary {
   double get totalDemandTons =>
       byCrop.fold<double>(0, (s, c) => s + c.demandTons);
 
+  /// Expected supply of crops whose demand *is* recorded — the only supply
+  /// the overall index can honestly be compared against.
+  double get comparableSupplyTons => byCrop
+      .where((c) => c.demandRecorded)
+      .fold<double>(0, (s, c) => s + c.expectedSupplyTons);
+
+  /// Crops with no recorded demand here (their supply cannot be assessed).
+  List<BagsakanCropSupply> get cropsWithoutDemand =>
+      byCrop.where((c) => !c.demandRecorded).toList();
+
+  /// Whether any demand has been recorded for this bagsakan at all.
+  bool get hasRecordedDemand => totalDemandTons > 0;
+
   double get overallIndex =>
-      totalDemandTons <= 0 ? 0.0 : totalExpectedSupplyTons / totalDemandTons;
+      totalDemandTons <= 0 ? 0.0 : comparableSupplyTons / totalDemandTons;
 
   SaturationLevel get overallLevel =>
       SaturationEngine.levelForIndex(overallIndex);
 
-  /// Crops with low projected supply relative to demand — safe to plant now.
-  List<BagsakanCropSupply> get lowSupplyCrops =>
-      byCrop.where((c) => c.level == SaturationLevel.low).toList();
+  /// Crops with low projected supply relative to recorded demand — safe to
+  /// plant now. A crop with no recorded demand is excluded: nothing on record
+  /// says anyone at this bagsakan will buy it.
+  List<BagsakanCropSupply> get lowSupplyCrops => byCrop
+      .where((c) => c.demandRecorded && c.level == SaturationLevel.low)
+      .toList();
 
   /// Crops at risk of oversupply at this bagsakan.
-  List<BagsakanCropSupply> get oversuppliedCrops =>
-      byCrop.where((c) => c.level == SaturationLevel.high).toList();
+  List<BagsakanCropSupply> get oversuppliedCrops => byCrop
+      .where((c) => c.demandRecorded && c.level == SaturationLevel.high)
+      .toList();
 
   BagsakanCropSupply? forCrop(String cropId) {
     for (final c in byCrop) {
@@ -567,4 +632,24 @@ class BagsakanSaturationSummary {
     }
     return null;
   }
+}
+
+/// What a farmer's expected bagsakan was inferred from.
+enum ExpectedBagsakanBasis {
+  lastDelivery('Where you delivered your last harvest'),
+  interview('Recorded by your technician'),
+  declaration('Named on your latest crop declaration');
+
+  const ExpectedBagsakanBasis(this.label);
+  final String label;
+}
+
+/// A farmer's expected drop-off bagsakan and the evidence behind it.
+class ExpectedBagsakan {
+  const ExpectedBagsakan(this.bagsakanId, this.basis, {this.since});
+  final String bagsakanId;
+  final ExpectedBagsakanBasis basis;
+
+  /// Date of the record it was inferred from, when there is one.
+  final DateTime? since;
 }

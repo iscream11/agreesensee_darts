@@ -8,9 +8,9 @@
       "wet"
     ],
     "growth_duration_days": 70,
-    "yield_mean_t_ha": 8.5,
-    "yield_min_t_ha": 6.0,
-    "yield_max_t_ha": 12.0,
+    "yield_mean_t_ha": 12.0,
+    "yield_min_t_ha": 9.0,
+    "yield_max_t_ha": 15.0,
     "soil_suitability": {
       "clay_loam": 0.86,
       "loam": 0.82,
@@ -26,9 +26,9 @@
       "wet"
     ],
     "growth_duration_days": 80,
-    "yield_mean_t_ha": 8.0,
-    "yield_min_t_ha": 6.0,
-    "yield_max_t_ha": 12.0,
+    "yield_mean_t_ha": 18.0,
+    "yield_min_t_ha": 14.0,
+    "yield_max_t_ha": 22.0,
     "soil_suitability": {
       "clay_loam": 0.88,
       "loam": 0.9,
@@ -44,8 +44,8 @@
       "wet"
     ],
     "growth_duration_days": 55,
-    "yield_mean_t_ha": 8.0,
-    "yield_min_t_ha": 6.0,
+    "yield_mean_t_ha": 9.0,
+    "yield_min_t_ha": 7.0,
     "yield_max_t_ha": 11.0,
     "soil_suitability": {
       "clay_loam": 0.82,
@@ -62,8 +62,8 @@
       "wet"
     ],
     "growth_duration_days": 60,
-    "yield_mean_t_ha": 7.0,
-    "yield_min_t_ha": 5.0,
+    "yield_mean_t_ha": 8.0,
+    "yield_min_t_ha": 6.0,
     "yield_max_t_ha": 10.0,
     "soil_suitability": {
       "clay_loam": 0.84,
@@ -79,9 +79,9 @@
       "dry"
     ],
     "growth_duration_days": 75,
-    "yield_mean_t_ha": 14.0,
-    "yield_min_t_ha": 10.0,
-    "yield_max_t_ha": 20.0,
+    "yield_mean_t_ha": 20.0,
+    "yield_min_t_ha": 15.0,
+    "yield_max_t_ha": 26.0,
     "soil_suitability": {
       "clay_loam": 0.76,
       "loam": 0.82,
@@ -96,9 +96,9 @@
       "wet"
     ],
     "growth_duration_days": 90,
-    "yield_mean_t_ha": 4.5,
-    "yield_min_t_ha": 3.0,
-    "yield_max_t_ha": 6.0,
+    "yield_mean_t_ha": 6.0,
+    "yield_min_t_ha": 4.5,
+    "yield_max_t_ha": 7.5,
     "soil_suitability": {
       "clay_loam": 0.8,
       "loam": 0.82,
@@ -114,9 +114,9 @@
       "wet"
     ],
     "growth_duration_days": 85,
-    "yield_mean_t_ha": 11.0,
-    "yield_min_t_ha": 8.0,
-    "yield_max_t_ha": 16.0,
+    "yield_mean_t_ha": 15.0,
+    "yield_min_t_ha": 12.0,
+    "yield_max_t_ha": 18.0,
     "soil_suitability": {
       "clay_loam": 0.83,
       "loam": 0.84,
@@ -132,9 +132,9 @@
       "wet"
     ],
     "growth_duration_days": 35,
-    "yield_mean_t_ha": 10.0,
-    "yield_min_t_ha": 7.0,
-    "yield_max_t_ha": 13.0,
+    "yield_mean_t_ha": 11.0,
+    "yield_min_t_ha": 9.0,
+    "yield_max_t_ha": 12.5,
     "soil_suitability": {
       "clay_loam": 0.8,
       "loam": 0.82,

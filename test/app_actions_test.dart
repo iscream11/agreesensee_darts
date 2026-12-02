@@ -9,7 +9,9 @@ import 'package:agrisense/models/crop_declaration.dart';
 import 'package:agrisense/models/enums.dart';
 import 'package:agrisense/models/expense.dart';
 import 'package:agrisense/models/logbook_entry.dart';
+import 'package:agrisense/models/profile.dart';
 import 'package:agrisense/providers/app_actions.dart';
+import 'package:agrisense/providers/auth_controller.dart';
 import 'package:agrisense/providers/core_providers.dart';
 import 'package:agrisense/providers/data_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -288,48 +290,271 @@ void main() {
     });
   });
 
-  group('Technician bagsakan & farmer interview registration', () {
-    test(
-        'technician adds a bagsakan, registers a farmer with last harvest, and sets expected bagsakan',
-        () async {
-      final bagsakan = await actions.saveBagsakan(
-        const Bagsakan(
-          id: 'bag-1',
-          name: 'Tubungan Bagsakan',
-          barangay: 'Zone I (Poblacion)',
-          capacityTons: 60,
-          cropDemandTons: {'okra': 12, 'tomato': 15},
+  group('Technician interview registration', () {
+    // A staff account in an otherwise empty store, so every count below is
+    // produced by the records these tests create — nothing else.
+    const tech = Profile(
+      id: 'tech-1',
+      firstName: 'Tess',
+      lastName: 'Teknisyan',
+      role: UserRole.technician,
+      email: 'tech-1@test.local',
+      barangay: 'Igpaho',
+      verification: AccountVerification.verified,
+    );
+
+    Future<void> signInAs(Profile staff) async {
+      await container
+          .read(localCacheProvider)
+          .writeList('profiles', [staff.toMap()]);
+      // Let the startup session restore finish before signing in.
+      container.read(authControllerProvider);
+      await Future<void>.delayed(Duration.zero);
+      await container
+          .read(authControllerProvider.notifier)
+          .signIn(email: staff.email!, password: 'not-checked-in-demo-mode');
+      expect(container.read(currentProfileProvider)?.id, staff.id);
+    }
+
+    Future<void> twoBagsakans() async {
+      await actions.saveBagsakan(const Bagsakan(
+        id: 'bag-1',
+        name: 'Hub One',
+        barangay: 'Zone I (Poblacion)',
+        cropDemandTons: {'okra': 12, 'tomato': 15},
+      ));
+      await actions.saveBagsakan(const Bagsakan(
+        id: 'bag-2',
+        name: 'Hub Two',
+        barangay: 'Igpaho',
+        cropDemandTons: {'okra': 8},
+      ));
+    }
+
+    test('only a signed-in staff account can register a farmer', () async {
+      await expectLater(
+        actions.registerFarmerFromInterview(
+          firstName: 'No',
+          lastName: 'Session',
+          email: 'nosession@test.local',
+          password: 'secret123',
+          barangay: 'Igpaho',
+          farmBarangay: 'Igpaho',
+          farmAreaHa: 1,
         ),
+        throwsStateError,
       );
-      expect(bagsakan.id, 'bag-1');
+    });
+
+    test(
+        'a confirmed synthetic RSBSA number is saved verified by the signed-in '
+        'technician, with farm, last harvest and usual bagsakan as entered',
+        () async {
+      await signInAs(tech);
+      await twoBagsakans();
+      final harvestedOn = DateTime.now().subtract(const Duration(days: 30));
 
       final farmer = await actions.registerFarmerFromInterview(
-        firstName: 'Pedro',
-        lastName: 'Penduko',
-        email: 'pedro@agrisense.ph',
-        password: 'password123',
+        firstName: 'Ana',
+        middleName: 'Santos',
+        lastName: 'Halimbawa',
+        email: 'ana.halimbawa@test.local',
+        password: 'secret123',
+        contactNumber: '0900 000 0001',
+        rsbsaNumber: '99-99-99-001-000001',
+        rsbsaConfirmed: true,
         barangay: 'Igpaho',
-        farmAreaHa: 1.2,
-        rsbsaNumber: '06-30-79-001-999999',
-        defaultBagsakanId: 'bag-1',
-        lastHarvestCropId: 'okra',
-        lastHarvestYieldKg: 3500,
-        lastHarvestPricePerKg: 36,
-        lastHarvestBagsakanId: 'bag-1',
+        farmBarangay: 'Adgao',
+        farmAreaHa: 1.25,
+        // The farmer says they usually deliver to Hub Two, but the last
+        // harvest went to Hub One. Both answers must be kept as given.
+        defaultBagsakanId: 'bag-2',
+        lastHarvest: LastHarvestInput(
+          cropId: 'okra',
+          areaHa: 0.5,
+          yieldKg: 3500,
+          pricePerKg: 36,
+          harvestedOn: harvestedOn,
+          channel: SalesChannel.bagsakan,
+          bagsakanId: 'bag-1',
+        ),
       );
 
-      expect(farmer.isVerified, isTrue);
-      expect(farmer.defaultBagsakanId, 'bag-1');
+      expect(farmer.verification, AccountVerification.verified);
+      expect(farmer.verifiedBy, tech.id);
+      expect(farmer.verifiedAt, isNotNull);
+      expect(farmer.rsbsaNumber, '99-99-99-001-000001');
+      expect(farmer.defaultBagsakanId, 'bag-2');
+      expect(farmer.cooperativeId, isNull,
+          reason: 'no cooperative was chosen, so none is assigned');
 
-      final expectedBagsakan = await container
-          .read(expectedBagsakanForFarmerProvider(farmer.id).future);
-      expect(expectedBagsakan, 'bag-1');
+      final farms = (await container.read(allFarmsProvider.future))
+          .where((f) => f.ownerId == farmer.id)
+          .toList();
+      expect(farms, hasLength(1));
+      expect(farms.single.barangay, 'Adgao',
+          reason: 'the parcel barangay, not the residence');
+      expect(farms.single.totalAreaHa, 1.25);
+      expect(farms.single.soilType, isNull,
+          reason: 'soil was not recorded, so none is invented');
+
+      final decls = (await container.read(allDeclarationsProvider.future))
+          .where((d) => d.farmerId == farmer.id)
+          .toList();
+      expect(decls, hasLength(1));
+      expect(decls.single.status, DeclarationStatus.harvested);
+      expect(decls.single.recordedBy, tech.id);
+      expect(decls.single.farmId, farms.single.id);
+      expect(decls.single.barangay, 'Adgao');
+      expect(decls.single.variety, 'Not recorded');
+
+      final reports =
+          (await container.read(allProductionReportsProvider.future))
+              .where((r) => r.farmerId == farmer.id)
+              .toList();
+      expect(reports, hasLength(1));
+      expect(reports.single.declarationId, decls.single.id);
+      expect(reports.single.soldToChannel, SalesChannel.bagsakan);
+      expect(reports.single.bagsakanId, 'bag-1');
+      expect(reports.single.recordedBy, tech.id);
+
+      // The saved profile still says Hub Two: recording the last harvest did
+      // not overwrite the usual bagsakan the technician entered.
+      final stored = (await container.read(allFarmersProvider.future))
+          .singleWhere((f) => f.id == farmer.id);
+      expect(stored.defaultBagsakanId, 'bag-2');
 
       final summaries =
           await container.read(bagsakanSaturationProvider.future);
-      expect(summaries, hasLength(1));
-      final okraCell = summaries.single.forCrop('okra')!;
-      expect(okraCell.deliveredSupplyTons, closeTo(3.5, 1e-6));
+      final hubOne = summaries.singleWhere((s) => s.bagsakan.id == 'bag-1');
+      expect(hubOne.forCrop('okra')!.deliveredSupplyTons, closeTo(3.5, 1e-6));
+
+      // The shared summary behind both the Technician dashboard and the MAO
+      // overview counts exactly these records and finds nothing wrong with
+      // this farmer.
+      final summary = await container.read(registrySummaryProvider.future);
+      expect(summary.farmerCount, 1);
+      expect(summary.verification(AccountVerification.verified), 1);
+      expect(summary.farmersWithRsbsa, 1);
+      expect(summary.farmCount, 1);
+      expect(summary.farmAreaHa, closeTo(1.25, 1e-9));
+      expect(summary.declarationCount, 1);
+      expect(summary.declarationsEncodedByStaff, 1);
+      expect(summary.harvestReportCount, 1);
+      expect(summary.harvestedKg, closeTo(3500, 1e-9));
+      expect(summary.harvestReportsByStaff, 1);
+      expect(summary.bagsakanDeliveryCount, 1);
+      expect(summary.issuesForFarmer(farmer.id), isEmpty);
+    });
+
+    test('verification follows the evidence: unchecked number is pending, '
+        'no number is unverified', () async {
+      await signInAs(tech);
+      final pending = await actions.registerFarmerFromInterview(
+        firstName: 'Benjie',
+        lastName: 'Pagsubok',
+        email: 'benjie@test.local',
+        password: 'secret123',
+        rsbsaNumber: '99-99-99-001-000002',
+        barangay: 'Male',
+        farmBarangay: 'Male',
+        farmAreaHa: 0.8,
+      );
+      final none = await actions.registerFarmerFromInterview(
+        firstName: 'Walang',
+        lastName: 'Numero',
+        email: 'walang@test.local',
+        password: 'secret123',
+        barangay: 'Bacan',
+        farmBarangay: 'Bacan',
+        farmAreaHa: 0.4,
+      );
+      expect(pending.verification, AccountVerification.pending);
+      expect(pending.verifiedBy, isNull);
+      expect(none.verification, AccountVerification.unverified);
+      expect(none.verifiedBy, isNull);
+
+      // Nobody can verify an account that has no RSBSA number.
+      await expectLater(
+        actions.setFarmerVerification(none, AccountVerification.verified),
+        throwsStateError,
+      );
+
+      // Verifying the pending one records who decided and when, and the
+      // shared counts move with it.
+      final verified = await actions.setFarmerVerification(
+          pending, AccountVerification.verified);
+      expect(verified.verifiedBy, tech.id);
+      expect(verified.verifiedAt, isNotNull);
+      final summary = await container.read(registrySummaryProvider.future);
+      expect(summary.farmerCount, 2);
+      expect(summary.verification(AccountVerification.verified), 1);
+      expect(summary.verification(AccountVerification.unverified), 1);
+      expect(summary.verification(AccountVerification.pending), 0);
+    });
+
+    test('contradictory or unknown harvest details are refused, not changed',
+        () async {
+      await signInAs(tech);
+      await twoBagsakans();
+      final farmer = await actions.registerFarmerFromInterview(
+        firstName: 'Carmela',
+        lastName: 'Sampol',
+        email: 'carmela@test.local',
+        password: 'secret123',
+        barangay: 'Bacan',
+        farmBarangay: 'Bacan',
+        farmAreaHa: 1,
+      );
+      final farm = (await container.read(allFarmsProvider.future))
+          .singleWhere((f) => f.ownerId == farmer.id);
+      final day = DateTime.now().subtract(const Duration(days: 10));
+
+      // A hub named for a sale to a trader contradicts the channel.
+      await expectLater(
+        actions.recordPastHarvestForFarmer(
+          farmer: farmer,
+          farm: farm,
+          cropId: 'okra',
+          areaHa: 0.5,
+          actualYieldKg: 1000,
+          actualPricePerKg: 30,
+          harvestedOn: day,
+          channel: SalesChannel.trader,
+          bagsakanId: 'bag-1',
+        ),
+        throwsArgumentError,
+      );
+      // An unknown crop is not replaced by another crop.
+      await expectLater(
+        actions.recordPastHarvestForFarmer(
+          farmer: farmer,
+          farm: farm,
+          cropId: 'not-a-crop',
+          areaHa: 0.5,
+          actualYieldKg: 1000,
+          actualPricePerKg: 30,
+          harvestedOn: day,
+          channel: SalesChannel.trader,
+        ),
+        throwsArgumentError,
+      );
+      // A bagsakan delivery must say which bagsakan.
+      await expectLater(
+        actions.recordPastHarvestForFarmer(
+          farmer: farmer,
+          farm: farm,
+          cropId: 'okra',
+          areaHa: 0.5,
+          actualYieldKg: 1000,
+          actualPricePerKg: 30,
+          harvestedOn: day,
+        ),
+        throwsArgumentError,
+      );
+      final reports =
+          await container.read(allProductionReportsProvider.future);
+      expect(reports.where((r) => r.farmerId == farmer.id), isEmpty);
     });
   });
 }

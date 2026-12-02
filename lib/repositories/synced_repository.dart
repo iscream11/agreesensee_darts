@@ -91,13 +91,35 @@ abstract class SyncedRepository<T> {
       final items = (data as List)
           .map((e) => fromMap(Map<String, dynamic>.from(e as Map)))
           .toList();
-      await _store.replaceAll(items); // mirror working set for offline use
+      await _mirror(items, column, equals);
       return items;
     } on Object {
       // Offline / transient failure → serve last-synced cache.
       final items = _localFilter(_store.all(), column, equals);
       return _sortLocal(items, orderBy, ascending);
     }
+  }
+
+  /// Mirrors a server result into the offline cache.
+  ///
+  /// An unfiltered fetch is the whole table, so it replaces the mirror. A
+  /// filtered fetch (one farmer's declarations, say) only says what the rows
+  /// *matching the filter* look like now: it replaces those and leaves every
+  /// other row alone. Replacing the whole mirror with a filtered result used
+  /// to shrink the offline copy of a municipal table down to whichever farmer
+  /// was opened last, so offline totals silently stopped matching the server.
+  Future<void> _mirror(
+      List<T> fetched, String? column, Object? equals) async {
+    if (column == null || equals == null) {
+      await _store.replaceAll(fetched);
+      return;
+    }
+    final kept = _store
+        .all()
+        .where((e) => toMap(e)[column] != equals)
+        .toList(growable: true)
+      ..addAll(fetched);
+    await _store.replaceAll(kept);
   }
 
   /// Insert or update a row, keeping the local mirror in sync.
@@ -161,7 +183,7 @@ abstract class SyncedRepository<T> {
       final items =
           event.map((e) => fromMap(Map<String, dynamic>.from(e))).toList();
       // Best-effort cache refresh from the realtime feed.
-      _store.replaceAll(items);
+      _mirror(items, column, equals);
       return items;
     });
   }

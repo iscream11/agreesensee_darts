@@ -270,6 +270,82 @@ void main() {
       expect(tomatoAtGuimbal.expectedSupplyTons, 0.0);
       expect(tomatoAtGuimbal.deliveredSupplyTons, 4.0);
       expect(tomatoAtGuimbal.level, SaturationLevel.low);
+
+      final info = SaturationEngine.expectedBagsakanForFarmer(
+        farmerId: 'f1',
+        bagsakans: bagsakans,
+        reports: [pastReport],
+      );
+      expect(info?.basis, ExpectedBagsakanBasis.lastDelivery);
+    });
+
+    test('never assigns a farmer to a bagsakan nobody recorded', () {
+      const bagsakans = [
+        Bagsakan(
+          id: 'b-only',
+          name: 'Only Bagsakan',
+          barangay: 'Zone I (Poblacion)',
+          capacityTons: 50,
+          cropDemandTons: {'ampalaya': 10},
+        ),
+      ];
+      final decl =
+          _declaration(id: 'd1', cropId: 'ampalaya', yieldKg: 20000);
+
+      expect(
+        SaturationEngine.expectedBagsakanForFarmer(
+          farmerId: 'f1',
+          bagsakans: bagsakans,
+          declarations: [decl],
+        ),
+        isNull,
+      );
+
+      // With no recorded drop-off point the declaration is not projected
+      // onto the only bagsakan, so its supply stays at zero.
+      final summary = SaturationEngine.forBagsakans(
+        bagsakans: bagsakans,
+        declarations: [decl],
+        reports: const [],
+      ).single;
+      expect(summary.forCrop('ampalaya')!.expectedSupplyTons, 0.0);
+    });
+
+    test('delivered volume only counts the past cycle, not all-time history',
+        () {
+      const bagsakans = [
+        Bagsakan(
+          id: 'b1',
+          name: 'B1',
+          barangay: 'Zone I (Poblacion)',
+          capacityTons: 50,
+          cropDemandTons: {'okra': 10},
+        ),
+      ];
+      final decl = _declaration(
+        id: 'd-old',
+        cropId: 'okra',
+        yieldKg: 1000,
+        status: DeclarationStatus.harvested,
+      );
+      ProductionReport report(String id, int daysAgo, double kg) =>
+          ProductionReport(
+            id: id,
+            declarationId: 'd-old',
+            farmerId: 'f1',
+            actualYieldKg: kg,
+            actualPricePerKg: 30,
+            harvestedOn: DateTime.now().subtract(Duration(days: daysAgo)),
+            soldToChannel: SalesChannel.bagsakan,
+            bagsakanId: 'b1',
+          );
+
+      final summary = SaturationEngine.forBagsakans(
+        bagsakans: bagsakans,
+        declarations: [decl],
+        reports: [report('recent', 30, 2000), report('stale', 400, 9000)],
+      ).single;
+      expect(summary.forCrop('okra')!.deliveredSupplyTons, closeTo(2.0, 1e-9));
     });
   });
 

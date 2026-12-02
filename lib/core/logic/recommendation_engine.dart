@@ -22,6 +22,8 @@ class CropRecommendation {
     required this.projectedNetPerHa,
     required this.expectedYieldPerHa,
     required this.baselinePricePerKg,
+    required this.costPerHa,
+    required this.suitsSeason,
     required this.rationale,
   });
 
@@ -38,14 +40,30 @@ class CropRecommendation {
   /// Barangay-level land suitability, when a barangay is known.
   final SuitabilityResult? suitability;
 
+  /// Net income per hectare at the crop's *mean* calibrated yield — comparable
+  /// across crops, and what the profitability score is normalised from.
   final double projectedNetPerHa;
 
   /// System-derived expected yield for this crop here (kg/ha) — the figure the
-  /// farmer used to be asked to guess.
+  /// farmer used to be asked to guess. Mean yield × local suitability.
   final double expectedYieldPerHa;
   final double baselinePricePerKg;
 
+  /// Cost of production per hectare (surveyed, or the assumed default).
+  final double costPerHa;
+
+  /// Whether the crop suits the season the recommendation was made for, from
+  /// the same data source the season score uses.
+  final bool suitsSeason;
+
   final String rationale;
+
+  /// Net income per hectare *in this barangay*: the expected local yield at
+  /// the baseline price, minus cost. This is the figure shown to the farmer —
+  /// a crop poorly suited to their land should not advertise the net income it
+  /// earns where it grows best.
+  double get localNetPerHa =>
+      expectedYieldPerHa * baselinePricePerKg - costPerHa;
 
   int get scorePercent => (score * 100).round();
   bool get isHighlyRecommended => score >= 0.7;
@@ -145,10 +163,6 @@ class RecommendationEngine {
   static const double wSaturation = 0.30; // oversupply avoidance is paramount
   static const double wProfit = 0.25;
 
-  /// Assumed input cost per hectare used to normalize profitability when the
-  /// dataset has no cost-of-production row (₱ per ha).
-  static const double assumedCostPerHa = 45000;
-
   static List<CropRecommendation> recommend({
     required Farm? farm,
     required List<CropDeclaration> allDeclarations,
@@ -157,6 +171,7 @@ class RecommendationEngine {
     Map<String, DemandFigure>? demandOverrides,
     Map<String, CropCalibration>? calibration,
     AgronomyDataset agronomy = AgronomyDataset.empty,
+    SaturationWindow? window,
   }) {
     final activeSeason = season ?? Season.forMonth(DateTime.now().month);
     final area = barangay ?? farm?.barangay;
@@ -165,7 +180,7 @@ class RecommendationEngine {
       final cal = calibration?[crop.id];
       if (cal != null) return cal.projectedNetPerHa;
       final revenue = crop.baselineYieldPerHa * crop.baselinePricePerKg;
-      return revenue - assumedCostPerHa;
+      return revenue - crop.baselineCostPerHa;
     }
 
     final netPerHaByCrop = {
@@ -197,10 +212,13 @@ class RecommendationEngine {
           : crop.suitsSeason(activeSeason);
       final seasonScore = suitsSeason ? 1.0 : 0.35;
 
+      // Same window as the municipal saturation figures elsewhere in the app,
+      // so a crop never reads "low risk" here and "oversupplied" in the picker.
       final saturation = SaturationEngine.forCrop(
         cropId: crop.id,
         declarations: allDeclarations,
         demandOverride: demandOverrides?[crop.id],
+        window: window,
       );
       // Lower saturation index → higher score. Clamp index to [0, 2].
       final satScore = (1 - (saturation.index.clamp(0, 2) / 2)).clamp(0.0, 1.0);
@@ -214,6 +232,11 @@ class RecommendationEngine {
           profitScore * wProfit;
 
       final attainableYield = cal?.meanYieldKgPerHa ?? crop.baselineYieldPerHa;
+      final expectedYield = attainableYield * suitabilityScore;
+      final price = cal?.baselinePricePerKg ?? crop.baselinePricePerKg;
+      final cost = (cal != null && cal.totalCostPerHa > 0)
+          ? cal.totalCostPerHa
+          : crop.baselineCostPerHa;
 
       return CropRecommendation(
         crop: crop,
@@ -225,15 +248,17 @@ class RecommendationEngine {
         saturation: saturation,
         suitability: suitability,
         projectedNetPerHa: netPerHa,
-        expectedYieldPerHa: attainableYield * suitabilityScore,
-        baselinePricePerKg:
-            cal?.baselinePricePerKg ?? crop.baselinePricePerKg,
+        expectedYieldPerHa: expectedYield,
+        baselinePricePerKg: price,
+        costPerHa: cost,
+        suitsSeason: suitsSeason,
         rationale: _rationale(
           crop: crop,
           season: activeSeason,
+          suitsSeason: suitsSeason,
           saturation: saturation,
           suitability: suitability,
-          netPerHa: netPerHa,
+          localNetPerHa: expectedYield * price - cost,
           farm: farm,
         ),
       );
@@ -286,7 +311,11 @@ class RecommendationEngine {
     }
 
     final season = Season.forMonth(plantingDate.month);
-    if (!rec.crop.suitsSeason(season)) {
+    // The season of the *planting date*, judged from the calibrated data when
+    // available — the same source the recommendation score uses.
+    final inSeason =
+        calibration?.suitsSeason(season) ?? rec.crop.suitsSeason(season);
+    if (!inSeason) {
       reasons.add('Planting in the ${season.label.toLowerCase()} is off-season '
           'for ${rec.crop.name} — expect a reduced yield.');
     }
@@ -297,7 +326,7 @@ class RecommendationEngine {
       satModerate,
       band == SuitabilityBand.moderate,
       band == SuitabilityBand.marginal,
-      !rec.crop.suitsSeason(season),
+      !inSeason,
     ].where((f) => f).length;
 
     final verdict = satHigh || band == SuitabilityBand.marginal
@@ -387,13 +416,14 @@ class RecommendationEngine {
   static String _rationale({
     required CropProfile crop,
     required Season season,
+    required bool suitsSeason,
     required SaturationResult saturation,
     required SuitabilityResult? suitability,
-    required double netPerHa,
+    required double localNetPerHa,
     required Farm? farm,
   }) {
     final parts = <String>[];
-    parts.add(crop.suitsSeason(season)
+    parts.add(suitsSeason
         ? 'Well-suited to the current ${season.label.toLowerCase()}'
         : 'Off-season for ${crop.name} — yields may be reduced');
     if (suitability != null && suitability.isMapped) {
@@ -414,7 +444,9 @@ class RecommendationEngine {
     if (farm != null && farm.previousCrops.contains(crop.id)) {
       parts.add('you have grown it before');
     }
-    parts.add('projected net ≈ ₱${netPerHa.round()}/ha');
+    parts.add(localNetPerHa >= 0
+        ? 'projected net ≈ ₱${localNetPerHa.round()}/ha'
+        : 'projected LOSS ≈ ₱${(-localNetPerHa).round()}/ha at expected yield');
     return '${parts.join(', ')}.';
   }
 }

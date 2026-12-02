@@ -105,7 +105,8 @@ class _TechBagsakanScreenState extends ConsumerState<TechBagsakanScreen> {
                       value: Fmt.tons(totalDemand),
                       icon: Icons.storefront,
                       color: AppColors.info,
-                      caption: '${summaries.length} trading posts',
+                      caption:
+                          'recorded • ${summaries.length} trading posts',
                     ),
                     MetricTile(
                       label: 'Recorded bagsak',
@@ -230,10 +231,13 @@ class _BagsakanSummaryCard extends StatelessWidget {
               runSpacing: 6,
               crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                StatusChip.saturation(summary.overallLevel, dense: true),
+                if (summary.hasRecordedDemand)
+                  StatusChip.saturation(summary.overallLevel, dense: true),
                 Text(
-                  '${Fmt.tons(summary.totalExpectedSupplyTons)} expected / '
-                  '${Fmt.tons(summary.totalDemandTons)} demand',
+                  summary.hasRecordedDemand
+                      ? '${Fmt.tons(summary.comparableSupplyTons)} expected / '
+                          '${Fmt.tons(summary.totalDemandTons)} recorded demand'
+                      : 'No demand recorded yet — edit to add it',
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                     fontWeight: FontWeight.w600,
@@ -303,6 +307,32 @@ class _BagsakanSummaryCard extends StatelessWidget {
             ),
 
           for (final c in rows)
+            if (!c.demandRecorded)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '${c.cropName} '
+                        '(${c.farmerCount} farmer${c.farmerCount == 1 ? '' : 's'} expected)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w700, fontSize: 13),
+                      ),
+                    ),
+                    Text(
+                      '${Fmt.tons(c.expectedSupplyTons)} / demand not recorded'
+                      '${c.deliveredSupplyTons > 0 ? ' • bagsak ${Fmt.tons(c.deliveredSupplyTons)}' : ''}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.outline,
+                          fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              )
+            else
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Column(
@@ -414,7 +444,7 @@ class _BagsakanFormSheetState extends ConsumerState<_BagsakanFormSheet> {
   late final TextEditingController _contactNumber;
   late final TextEditingController _notes;
   late final Map<String, TextEditingController> _cropControllers;
-  late String _barangay;
+  String? _barangay;
   bool _saving = false;
 
   @override
@@ -425,16 +455,30 @@ class _BagsakanFormSheetState extends ConsumerState<_BagsakanFormSheet> {
     _contactPerson = TextEditingController(text: e?.contactPerson ?? '');
     _contactNumber = TextEditingController(text: e?.contactNumber ?? '');
     _notes = TextEditingController(text: e?.notes ?? '');
-    _barangay = e?.barangay ?? AppConstants.barangays.first;
+    _barangay = e?.barangay;
 
+    // Only figures a technician actually recorded are shown; a blank field
+    // means "not recorded" and is saved as such, never as a default.
     _cropControllers = {
       for (final crop in CropCatalog.crops)
         crop.id: TextEditingController(
-          text: e != null
-              ? e.demandForCropTons(crop.id).toStringAsFixed(1)
-              : '10.0',
+          text: e != null && e.hasRecordedDemandFor(crop.id)
+              ? _trimTons(e.cropDemandTons[crop.id]!)
+              : '',
         ),
     };
+  }
+
+  static String _trimTons(double v) =>
+      v == v.roundToDouble() ? v.toStringAsFixed(0) : '$v';
+
+  String? _validateDemand(String? v, String cropName) {
+    final s = (v ?? '').trim().replaceAll(',', '');
+    if (s.isEmpty) return null; // not recorded
+    final n = double.tryParse(s);
+    if (n == null) return 'Enter a number or leave blank';
+    if (n < 0) return '$cropName demand cannot be negative';
+    return null;
   }
 
   @override
@@ -463,13 +507,13 @@ class _BagsakanFormSheetState extends ConsumerState<_BagsakanFormSheet> {
           totalCapacity += tons;
         }
       }
-      if (totalCapacity <= 0) totalCapacity = 50.0;
-
+      // Capacity is the sum of what was recorded; with nothing recorded it is
+      // 0 (unknown), not a made-up default.
       final currentProfile = ref.read(currentProfileProvider);
       final bagsakan = Bagsakan(
         id: widget.existing?.id ?? IdGen.uuid(),
         name: _name.text.trim(),
-        barangay: _barangay,
+        barangay: _barangay!,
         contactPerson: _contactPerson.text.trim().isEmpty
             ? null
             : _contactPerson.text.trim(),
@@ -536,14 +580,19 @@ class _BagsakanFormSheetState extends ConsumerState<_BagsakanFormSheet> {
               const SizedBox(height: 12),
               AppDropdown<String>(
                 label: 'Barangay / Location',
-                value: AppConstants.barangays.contains(_barangay)
-                    ? _barangay
-                    : AppConstants.barangays.first,
+                value: _barangay,
                 prefixIcon: Icons.location_on_outlined,
-                items: AppConstants.barangays,
+                // A stored location outside the barangay list (e.g. a hub in a
+                // neighbouring town) is kept as-is rather than overwritten.
+                items: [
+                  ...AppConstants.barangays,
+                  if (_barangay != null &&
+                      !AppConstants.barangays.contains(_barangay))
+                    _barangay!,
+                ],
                 itemLabel: (b) => b,
-                onChanged: (v) =>
-                    setState(() => _barangay = v ?? _barangay),
+                validator: (v) => v == null ? 'Choose the location' : null,
+                onChanged: (v) => setState(() => _barangay = v),
               ),
               const SizedBox(height: 12),
               Row(
@@ -573,7 +622,9 @@ class _BagsakanFormSheetState extends ConsumerState<_BagsakanFormSheet> {
                     ?.copyWith(fontWeight: FontWeight.w700),
               ),
               Text(
-                'How many tons of each crop this bagsakan needs per cropping cycle:',
+                'Tons of each crop this bagsakan absorbs per cropping cycle, as '
+                'reported in the interview. Leave a crop blank if it was not '
+                'reported — it will show as "demand not recorded".',
                 style: theme.textTheme.labelSmall
                     ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
               ),
@@ -597,8 +648,8 @@ class _BagsakanFormSheetState extends ConsumerState<_BagsakanFormSheet> {
                                 const TextInputType.numberWithOptions(
                                     decimal: true),
                             inputFormatters: AppTextField.decimal,
-                            validator: (v) => Validators.positiveNumber(v,
-                                field: '${crop.name} demand'),
+                            hint: 'Not recorded',
+                            validator: (v) => _validateDemand(v, crop.name),
                           ),
                         ),
                     ],

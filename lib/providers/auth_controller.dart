@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/utils/id_gen.dart';
 import '../models/enums.dart';
+import '../models/farm.dart';
 import '../models/profile.dart';
 import '../repositories/auth_repository.dart';
 import 'core_providers.dart';
@@ -66,6 +69,8 @@ class AuthController extends Notifier<AuthState> {
     String? barangay,
     String? cooperativeId,
     String? rsbsaNumber,
+    double? farmAreaHa,
+    String? farmBarangay,
   }) async {
     state = state.copyWith(isLoading: true);
     try {
@@ -82,6 +87,36 @@ class AuthController extends Notifier<AuthState> {
         cooperativeId: cooperativeId,
         rsbsaNumber: rsbsaNumber,
       );
+
+      // Farm details captured at registration (typically pre-filled from the
+      // RSBSA record) become the farmer's first farm profile, so they can
+      // declare crops straight away. Saved before the session state flips,
+      // which routes the user away from the registration screen.
+      //
+      // A farm is created only when both its area and its barangay were
+      // given. The residence is never assumed to be where the farm is.
+      if (role == UserRole.farmer &&
+          farmAreaHa != null &&
+          farmAreaHa > 0 &&
+          farmBarangay != null &&
+          farmBarangay.trim().isNotEmpty) {
+        try {
+          await ref.read(farmRepositoryProvider).save(
+                Farm(
+                  id: IdGen.uuid(),
+                  ownerId: profile.id,
+                  barangay: farmBarangay,
+                  totalAreaHa: farmAreaHa,
+                  createdAt: DateTime.now(),
+                ),
+              );
+        } on Object catch (e) {
+          // The account exists either way; the farmer is prompted to set up
+          // their farm from the Account tab if this did not save.
+          debugPrint('Farm profile from registration not saved: $e');
+        }
+      }
+
       state = AuthState(profile: profile, isLoading: false);
     } finally {
       if (state.isLoading) state = state.copyWith(isLoading: false);

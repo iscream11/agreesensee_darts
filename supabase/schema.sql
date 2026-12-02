@@ -95,7 +95,7 @@ create table if not exists public.bagsakans (
   barangay          text not null,
   contact_person    text,
   contact_number    text,
-  capacity_tons     numeric not null default 50,
+  capacity_tons     numeric not null default 0,  -- 0 = not recorded
   crop_demand_tons  jsonb not null default '{}'::jsonb,
   created_by        uuid,
   notes             text,

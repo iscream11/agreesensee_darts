@@ -33,7 +33,7 @@ import '../models/profile.dart';
 class DemoSeed {
   const DemoSeed._();
 
-  static const String seededFlag = 'demo_seeded_v5';
+  static const String seededFlag = 'demo_seeded_v7';
   static const String coopId = 'coop-tubungan-vegetable';
   static const String juanId = 'demo-farmer-juan';
   static const String mariaId = 'demo-coop-maria';
@@ -144,7 +144,7 @@ class DemoSeed {
         contactNumber: '0918 222 1010',
         barangay: 'Igpaho',
         cooperativeId: coopId,
-        rsbsaNumber: '06-30-79-001-000123',
+        rsbsaNumber: '99-99-99-002-000123', // synthetic test range
         verification: AccountVerification.verified,
         verifiedBy: technicianId,
         verifiedAt: daysAgo(118),
@@ -320,38 +320,53 @@ class DemoSeed {
         final farmerId = 'bg-farmer-$member';
         final farmId = 'bg-farm-$member';
 
-        // Seed the first 12 background farmers as full profiles + farms so the
-        // Technician portal has a realistic farmer roster to inspect & manage.
-        if (member <= 12) {
-          final fn = firstNames[member % firstNames.length];
-          final ln = lastNames[member % lastNames.length];
-          profiles.add(Profile(
-            id: farmerId,
-            firstName: fn,
-            lastName: ln,
-            username: '${fn.toLowerCase()}.${ln.toLowerCase()}.$member',
-            role: UserRole.farmer,
-            email: 'farmer$member@agrisense.ph',
-            contactNumber: '0918 555 ${(1000 + member).toString()}',
-            barangay: brgy,
-            cooperativeId: coopId,
-            rsbsaNumber: '06-30-79-001-${(100200 + member).toString()}',
-            verification: AccountVerification.verified,
-            verifiedBy: technicianId,
-            verifiedAt: daysAgo(90),
-            defaultBagsakanId: targetBagsakan,
-            createdAt: daysAgo(95),
-          ));
-          farms.add(Farm(
-            id: farmId,
-            ownerId: farmerId,
-            barangay: brgy,
-            totalAreaHa: double.parse((areaHa + 0.6).toStringAsFixed(2)),
-            soilType: const ['Clay loam', 'Loam', 'Sandy loam'][member % 3],
-            previousCrops: [cropId],
-            createdAt: daysAgo(95),
-          ));
-        }
+        // Every member who has a declaration also has an account and a farm:
+        // a planting that points at a farmer or farm that does not exist is
+        // exactly what the MAO record checks flag, so the demo must not
+        // contain any. (16 first × 12 last names gives 48 distinct names.)
+        //
+        // Verification is varied so the portals show every state: most were
+        // verified by the technician, some gave an RSBSA number nobody has
+        // checked yet (pending), and some gave none (unverified).
+        final fn = firstNames[member % firstNames.length];
+        final ln = lastNames[member % lastNames.length];
+        final hasRsbsa = member % 12 != 5;
+        final status = !hasRsbsa
+            ? AccountVerification.unverified
+            : member % 8 == 0
+                ? AccountVerification.pending
+                : AccountVerification.verified;
+        profiles.add(Profile(
+          id: farmerId,
+          firstName: fn,
+          lastName: ln,
+          username: '${fn.toLowerCase()}.${ln.toLowerCase()}.$member',
+          role: UserRole.farmer,
+          email: 'farmer$member@agrisense.ph',
+          contactNumber: '0900 000 ${(2000 + member).toString()}',
+          barangay: brgy,
+          cooperativeId: coopId,
+          // Synthetic range (99-99-99-…), never a real RSBSA number.
+          rsbsaNumber: hasRsbsa
+              ? '99-99-99-002-${(200000 + member).toString()}'
+              : null,
+          verification: status,
+          verifiedBy:
+              status == AccountVerification.verified ? technicianId : null,
+          verifiedAt:
+              status == AccountVerification.verified ? daysAgo(90) : null,
+          defaultBagsakanId: targetBagsakan,
+          createdAt: daysAgo(95),
+        ));
+        farms.add(Farm(
+          id: farmId,
+          ownerId: farmerId,
+          barangay: brgy,
+          totalAreaHa: double.parse((areaHa + 0.6).toStringAsFixed(2)),
+          soilType: const ['Clay loam', 'Loam', 'Sandy loam'][member % 3],
+          previousCrops: [cropId],
+          createdAt: daysAgo(95),
+        ));
 
         declarations.add(CropDeclaration(
           id: 'decl-bg-$member',

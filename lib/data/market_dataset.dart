@@ -277,8 +277,8 @@ class MarketDataset {
         maxYieldKgPerHa: yMean * 1.2,
         bestYieldUplift: 0.10,
         worstYieldDrop: 0.15,
-        costByCategory: const {'Estimated input cost': 45000},
-        totalCostPerHa: 45000,
+        costByCategory: {'Estimated input cost': c.baselineCostPerHa},
+        totalCostPerHa: c.baselineCostPerHa,
         annualDemandTons: c.projectedDemandTons,
         monthlyDemandTons:
             List.filled(12, c.projectedDemandTons / 12, growable: false),

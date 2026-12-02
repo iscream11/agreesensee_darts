@@ -89,7 +89,7 @@ class AppActions {
     ref.invalidate(declarationsProvider);
     ref.invalidate(allDeclarationsProvider);
     ref.invalidate(declarationsForFarmerProvider(saved.farmerId));
-    ref.invalidate(expectedBagsakanForFarmerProvider(saved.farmerId));
+    ref.invalidate(expectedBagsakanInfoForFarmerProvider(saved.farmerId));
     ref.invalidate(bagsakanSaturationProvider);
     return (declaration: saved, calendarError: calendarError);
   }
@@ -242,12 +242,15 @@ class AppActions {
     ref.invalidate(allProductionReportsProvider);
     ref.invalidate(productionForFarmerProvider(report.farmerId));
     ref.invalidate(productionForDeclarationProvider(report.declarationId));
-    ref.invalidate(expectedBagsakanForFarmerProvider(report.farmerId));
+    ref.invalidate(expectedBagsakanInfoForFarmerProvider(report.farmerId));
     ref.invalidate(bagsakanSaturationProvider);
   }
 
   // ── Bagsakans (Technician / MAO only) ────────────────────────────────────
   Future<Bagsakan> saveBagsakan(Bagsakan bagsakan) async {
+    // Bagsakans are registered from technician interviews; a farmer or
+    // cooperative account cannot add or change one.
+    _requireStaff();
     final saved = await ref.read(bagsakanRepositoryProvider).save(bagsakan);
     ref.invalidate(bagsakansProvider);
     ref.invalidate(bagsakanSaturationProvider);
@@ -255,6 +258,7 @@ class AppActions {
   }
 
   Future<void> deleteBagsakan(String id) async {
+    _requireStaff();
     await ref.read(bagsakanRepositoryProvider).remove(id);
     ref.invalidate(bagsakansProvider);
     ref.invalidate(bagsakanSaturationProvider);
@@ -266,31 +270,29 @@ class AppActions {
   /// optionally records their last harvest ("last nga anihan, diin tana nag
   /// bagsak") so the bagsakan supply history and the farmer's expected
   /// next-cropping drop-off point are populated immediately.
+  ///
+  /// Every value saved is one the technician entered: nothing is defaulted.
+  /// A last harvest is recorded only when its crop, area, volume, price and
+  /// date were all given.
   Future<Profile> registerFarmerFromInterview({
     required String firstName,
     required String lastName,
     required String email,
     required String password,
     required String barangay,
+    required String farmBarangay,
     required double farmAreaHa,
     String? middleName,
     String? username,
     String? contactNumber,
     String? rsbsaNumber,
+    bool rsbsaConfirmed = false,
     String? cooperativeId,
     String? soilType,
     String? defaultBagsakanId,
-    String? lastHarvestCropId,
-    double? lastHarvestAreaHa,
-    double? lastHarvestYieldKg,
-    double? lastHarvestPricePerKg,
-    DateTime? lastHarvestDate,
-    String? lastHarvestBagsakanId,
-    String? lastHarvestNotes,
+    LastHarvestInput? lastHarvest,
   }) async {
-    final tech = ref.read(currentProfileProvider);
-    final recordedById = tech?.id ?? 'technician';
-    final effectiveBagsakanId = lastHarvestBagsakanId ?? defaultBagsakanId;
+    final staff = _requireStaff();
 
     final farmer = await ref
         .read(authRepositoryProvider)
@@ -305,45 +307,86 @@ class AppActions {
           barangay: barangay,
           cooperativeId: cooperativeId,
           rsbsaNumber: rsbsaNumber,
-          defaultBagsakanId: effectiveBagsakanId,
-          recordedById: recordedById,
+          rsbsaConfirmed: rsbsaConfirmed,
+          // The usual bagsakan the farmer named wins; only when they named
+          // none is it taken from where their last harvest actually went.
+          defaultBagsakanId: defaultBagsakanId ?? lastHarvest?.bagsakanId,
+          recordedById: staff.id,
         );
 
     final farm = await saveFarm(
       Farm(
         id: IdGen.uuid(),
         ownerId: farmer.id,
-        barangay: barangay,
+        barangay: farmBarangay,
         totalAreaHa: farmAreaHa,
-        soilType: soilType ?? 'Clay loam',
+        soilType: (soilType ?? '').trim().isEmpty ? null : soilType!.trim(),
         previousCrops:
-            lastHarvestCropId != null ? [lastHarvestCropId] : const [],
+            lastHarvest != null ? [lastHarvest.cropId] : const [],
         createdAt: DateTime.now(),
       ),
     );
 
-    if (lastHarvestCropId != null &&
-        lastHarvestYieldKg != null &&
-        lastHarvestYieldKg > 0) {
+    if (lastHarvest != null) {
       await recordPastHarvestForFarmer(
         farmer: farmer,
         farm: farm,
-        cropId: lastHarvestCropId,
-        areaHa: lastHarvestAreaHa ?? (farmAreaHa * 0.5).clamp(0.1, farmAreaHa),
-        actualYieldKg: lastHarvestYieldKg,
-        actualPricePerKg: lastHarvestPricePerKg ??
-            CropCatalog.byIdOrFirst(lastHarvestCropId).baselinePricePerKg,
-        harvestedOn:
-            lastHarvestDate ?? DateTime.now().subtract(const Duration(days: 30)),
-        bagsakanId: effectiveBagsakanId,
-        notes: lastHarvestNotes,
+        cropId: lastHarvest.cropId,
+        areaHa: lastHarvest.areaHa,
+        actualYieldKg: lastHarvest.yieldKg,
+        actualPricePerKg: lastHarvest.pricePerKg,
+        harvestedOn: lastHarvest.harvestedOn,
+        bagsakanId: lastHarvest.bagsakanId,
+        channel: lastHarvest.channel,
+        buyerName: lastHarvest.buyerName,
+        notes: lastHarvest.notes,
+        // Keep the usual bagsakan the technician recorded, if any.
+        updateUsualBagsakan: defaultBagsakanId == null,
       );
     }
 
-    ref.invalidate(allFarmersProvider);
-    ref.invalidate(expectedBagsakanForFarmerProvider(farmer.id));
-    ref.invalidate(bagsakanSaturationProvider);
+    _refreshRegistry(farmer.id);
     return farmer;
+  }
+
+  /// Confirms or rejects a farmer's residency (RSBSA) verification, recording
+  /// who decided and when. Technicians and MAO staff only.
+  Future<Profile> setFarmerVerification(
+      Profile farmer, AccountVerification status) async {
+    final staff = _requireStaff();
+    if (status == AccountVerification.verified && farmer.rsbsaNumber == null) {
+      throw StateError(
+          'A farmer without an RSBSA number cannot be marked verified — '
+          'record their RSBSA number first.');
+    }
+    final updated = await ref.read(authRepositoryProvider).setVerification(
+          farmer: farmer,
+          status: status,
+          decidedById: staff.id,
+        );
+    _refreshRegistry(farmer.id);
+    return updated;
+  }
+
+  /// The signed-in technician / MAO / BAW. Field records must name a real
+  /// recording account; there is no placeholder id.
+  Profile _requireStaff() {
+    final p = ref.read(currentProfileProvider);
+    const staffRoles = {UserRole.technician, UserRole.mao, UserRole.baw};
+    if (p == null || !staffRoles.contains(p.role)) {
+      throw StateError(
+          'Only a signed-in technician, MAO, or BAW account can do this.');
+    }
+    return p;
+  }
+
+  void _refreshRegistry(String farmerId) {
+    ref.invalidate(allFarmersProvider);
+    ref.invalidate(allStaffProvider);
+    ref.invalidate(allFarmsProvider);
+    ref.invalidate(farmsForFarmerProvider(farmerId));
+    ref.invalidate(expectedBagsakanInfoForFarmerProvider(farmerId));
+    ref.invalidate(bagsakanSaturationProvider);
   }
 
   /// Records a completed past harvest ("last nga anihan") and its bagsakan
@@ -361,9 +404,29 @@ class AppActions {
     String? buyerName,
     double lossKg = 0,
     String? notes,
+    bool updateUsualBagsakan = true,
   }) async {
-    final tech = ref.read(currentProfileProvider);
-    final crop = CropCatalog.byIdOrFirst(cropId);
+    final tech = _requireStaff();
+    if (farm.ownerId != farmer.id) {
+      throw StateError('That farm belongs to a different farmer.');
+    }
+    if (bagsakanId == null && channel == SalesChannel.bagsakan) {
+      throw ArgumentError(
+          'Choose which bagsakan the harvest went to, or another sales channel.');
+    }
+    if (bagsakanId != null && channel != SalesChannel.bagsakan) {
+      // A hub on a non-bagsakan sale contradicts the report's own channel;
+      // refuse it rather than silently changing either value.
+      throw ArgumentError(
+          'A bagsakan can only be named for a harvest sold through the '
+          'bagsakan channel.');
+    }
+    // An unknown crop is an error, never quietly replaced by another crop's
+    // growth period.
+    final crop = CropCatalog.byId(cropId);
+    if (crop == null) {
+      throw ArgumentError('Unknown crop "$cropId".');
+    }
     final bagsakans = await ref.read(bagsakansProvider.future);
     Bagsakan? matchedBagsakan;
     if (bagsakanId != null) {
@@ -375,15 +438,24 @@ class AppActions {
       }
     }
 
+    if (bagsakanId != null && matchedBagsakan == null) {
+      throw ArgumentError('Bagsakan $bagsakanId is not registered.');
+    }
+
     final declId = IdGen.uuid();
+    // The interview captures when the crop was harvested, not when it was
+    // planted. The table requires a planting date, so it is back-dated by the
+    // crop's growth period — and the record says so in its notes.
     final plantingDate =
         harvestedOn.subtract(Duration(days: crop.growthDurationDays));
+    const derivedNote = 'Planting date derived from the harvest date and the '
+        'crop\'s growth period (not reported). Variety not reported.';
     final declaration = CropDeclaration(
       id: declId,
       farmerId: farmer.id,
       farmId: farm.id,
       cropId: cropId,
-      variety: crop.name,
+      variety: 'Not recorded',
       areaHa: areaHa,
       plantingDate: plantingDate,
       expectedHarvestDate: harvestedOn,
@@ -392,8 +464,13 @@ class AppActions {
       barangay: farm.barangay,
       status: DeclarationStatus.harvested,
       bagsakanId: bagsakanId,
-      recordedBy: tech?.id,
-      notes: notes ?? 'Recorded by technician from harvest interview.',
+      recordedBy: tech.id,
+      notes: [
+        'Past harvest recorded by ${tech.fullName} (${tech.role.label}) from '
+            'a farmer interview.',
+        derivedNote,
+        if ((notes ?? '').trim().isNotEmpty) notes!.trim(),
+      ].join(' '),
       createdAt: plantingDate,
       updatedAt: harvestedOn,
     );
@@ -407,22 +484,35 @@ class AppActions {
       actualPricePerKg: actualPricePerKg,
       harvestedOn: harvestedOn,
       lossKg: lossKg,
-      soldToChannel:
-          bagsakanId != null ? SalesChannel.bagsakan : channel,
+      soldToChannel: channel,
       buyerName: matchedBagsakan?.name ?? buyerName,
       bagsakanId: bagsakanId,
-      recordedBy: tech?.id,
+      recordedBy: tech.id,
       notes: notes,
       createdAt: DateTime.now(),
     );
     await saveProductionReport(report);
 
-    // Update the farmer's default bagsakan so next cropping period defaults here.
-    if (bagsakanId != null && farmer.defaultBagsakanId != bagsakanId) {
-      await ref
-          .read(authRepositoryProvider)
-          .updateProfile(farmer.copyWith(defaultBagsakanId: bagsakanId));
-      ref.invalidate(allFarmersProvider);
+    // Update the farmer's usual bagsakan so next cropping period defaults
+    // here — only when this is their most recent delivery on record (so
+    // back-filling an older harvest does not overwrite a newer one) and the
+    // caller has not been given an explicit usual bagsakan to keep.
+    if (updateUsualBagsakan &&
+        bagsakanId != null &&
+        farmer.defaultBagsakanId != bagsakanId) {
+      final history = await ref
+          .read(productionRepositoryProvider)
+          .forFarmer(farmer.id);
+      final newer = history.any((r) =>
+          r.id != report.id &&
+          r.bagsakanId != null &&
+          r.harvestedOn.isAfter(harvestedOn));
+      if (!newer) {
+        await ref
+            .read(authRepositoryProvider)
+            .updateProfile(farmer.copyWith(defaultBagsakanId: bagsakanId));
+        ref.invalidate(allFarmersProvider);
+      }
     }
 
     return report;
@@ -477,3 +567,29 @@ class AppActions {
 }
 
 final appActionsProvider = Provider<AppActions>((ref) => AppActions(ref));
+
+/// A past harvest captured during a technician interview. All fields are
+/// required except the bagsakan / buyer, which depend on [channel].
+class LastHarvestInput {
+  const LastHarvestInput({
+    required this.cropId,
+    required this.areaHa,
+    required this.yieldKg,
+    required this.pricePerKg,
+    required this.harvestedOn,
+    required this.channel,
+    this.bagsakanId,
+    this.buyerName,
+    this.notes,
+  });
+
+  final String cropId;
+  final double areaHa;
+  final double yieldKg;
+  final double pricePerKg;
+  final DateTime harvestedOn;
+  final SalesChannel channel;
+  final String? bagsakanId;
+  final String? buyerName;
+  final String? notes;
+}

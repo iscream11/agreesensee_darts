@@ -95,7 +95,7 @@ values
    'farmer@agrisense.ph', 'AgriSense123!', 'Juan', 'Ramos', 'Dela Cruz',
    'juan.delacruz', 'farmer', 'Igpaho',
    'c0000000-0000-4000-8000-000000000001',
-   '0918 555 0005', '06-30-79-001-000123', 'verified',
+   '0918 555 0005', '99-99-99-002-000123', 'verified',
    now() - interval '118 days', now() - interval '120 days')
 on conflict (id) do update
   set first_name     = excluded.first_name,
@@ -106,6 +106,14 @@ on conflict (id) do update
       rsbsa_number   = excluded.rsbsa_number,
       verification   = excluded.verification,
       password       = excluded.password;
+
+-- Juan's RSBSA number (synthetic range, 99-99-99-…) was verified by the seeded
+-- technician account, so the record says who decided it.
+update public.profiles
+   set verified_by = 'a0000000-0000-4000-8000-000000000003'
+ where id = 'a0000000-0000-4000-8000-000000000005'
+   and verification = 'verified'
+   and verified_by is null;
 
 -- 3) Juan's farm (Phase 1) -----------------------------------------------------
 insert into public.farms
@@ -265,15 +273,31 @@ begin
     fid   := ('b2000000-0000-4000-8000-' || lpad(i::text,12,'0'))::uuid;
     brgy  := brgys[1 + (i % array_length(brgys,1))];
 
+    -- Verification follows the evidence, as in the app's demo seed: most
+    -- members were verified by the seeded technician against their RSBSA
+    -- number; every 8th gave a number nobody has checked yet (pending); every
+    -- 12th (i % 12 = 5) gave none (unverified). RSBSA numbers are in the
+    -- synthetic test range 99-99-99-… (no such PSGC region), never real ones.
     insert into public.profiles
       (id, email, password, first_name, last_name, username, role,
-       barangay, cooperative_id, verification, created_at)
+       barangay, cooperative_id, rsbsa_number, verification, verified_by,
+       verified_at, created_at)
     values
       (uid, 'bg'||i||'@agrisense.local', 'AgriSense123!',
        fnames[1 + (i % array_length(fnames,1))],
        lnames[1 + (i % array_length(lnames,1))],
        'farmer'||i,
-       'farmer', brgy, coop, 'verified', now())
+       'farmer', brgy, coop,
+       case when i % 12 = 5 then null
+            else '99-99-99-002-' || lpad((200000 + i)::text, 6, '0') end,
+       (case when i % 12 = 5 then 'unverified'
+             when i % 8 = 0  then 'pending'
+             else 'verified' end)::account_verification,
+       case when i % 12 = 5 or i % 8 = 0 then null
+            else 'a0000000-0000-4000-8000-000000000003'::uuid end,
+       case when i % 12 = 5 or i % 8 = 0 then null
+            else now() - interval '90 days' end,
+       now())
     on conflict (id) do nothing;
 
     insert into public.farms

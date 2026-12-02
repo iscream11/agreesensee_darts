@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/logic/crop_calendar_engine.dart';
+import '../../core/constants/app_constants.dart';
 import '../../core/logic/financial_engine.dart';
 import '../../core/logic/saturation_engine.dart';
 import '../../core/theme/app_colors.dart';
@@ -439,7 +440,10 @@ class _FinancialsTab extends ConsumerWidget {
             _CostToDateCard(
               declaration: declaration,
               spent: spent,
-              expectedCost: (cal?.totalCostPerHa ?? 45000) * declaration.areaHa,
+              expectedCost: (cal?.totalCostPerHa ??
+                      CropCatalog.byIdOrFirst(declaration.cropId)
+                          .baselineCostPerHa) *
+                  declaration.areaHa,
               expenseCount: expenses.length,
             ),
             const SizedBox(height: 12),

@@ -8,6 +8,7 @@ import 'package:agrisense/data/agronomy_dataset.dart';
 import 'package:agrisense/data/market_dataset.dart';
 import 'package:agrisense/features/farmer/dashboard_screen.dart';
 import 'package:agrisense/features/farmer/declaration_form_screen.dart';
+import 'package:agrisense/features/farmer/market_outlook_tab.dart';
 import 'package:agrisense/features/technician/tech_bagsakan_screen.dart';
 import 'package:agrisense/features/technician/tech_dashboard_screen.dart';
 import 'package:agrisense/features/technician/tech_farmers_screen.dart';
@@ -134,7 +135,13 @@ void main() {
     await tester.pumpWidget(wrap(const FarmerDashboardScreen()));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
-    expect(find.text('Your Expected Bagsakan'), findsOneWidget);
+
+    // The expected-bagsakan panel lives in Advisory → Market Outlook.
+    await tester.pumpWidget(
+        wrap(const Scaffold(body: MarketOutlookTab())));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Your Expected Bagsakan'), findsWidgets);
 
     await tester.pumpWidget(wrap(const DeclarationFormScreen()));
     await tester.pumpAndSettle();

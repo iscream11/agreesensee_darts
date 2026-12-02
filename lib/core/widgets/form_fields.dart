@@ -20,11 +20,17 @@ class AppTextField extends StatelessWidget {
     this.onChanged,
     this.initialValue,
     this.textInputAction,
+    this.helperText,
+    this.enabled = true,
   });
 
   final String label;
   final TextEditingController? controller;
   final String? hint;
+
+  /// Small note under the field, e.g. where a pre-filled value came from.
+  final String? helperText;
+  final bool enabled;
   final IconData? prefixIcon;
   final String? suffixText;
   final TextInputType? keyboardType;
@@ -62,8 +68,11 @@ class AppTextField extends StatelessWidget {
           inputFormatters: inputFormatters,
           onChanged: onChanged,
           textInputAction: textInputAction,
+          enabled: enabled,
           decoration: InputDecoration(
             hintText: hint,
+            helperText: helperText,
+            helperMaxLines: 2,
             prefixIcon: prefixIcon == null ? null : Icon(prefixIcon),
             suffixText: suffixText,
           ),

@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/admin/admin_shell.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/auth/register_screen.dart';
 import '../../features/auth/splash_screen.dart';
@@ -21,6 +22,7 @@ class Routes {
   static const farmer = '/farmer';
   static const coop = '/coop';
   static const technician = '/technician';
+  static const admin = '/admin';
   static const unsupported = '/unsupported';
 }
 
@@ -45,6 +47,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(
           path: Routes.technician,
           builder: (_, _) => const TechnicianShell()),
+      GoRoute(path: Routes.admin, builder: (_, _) => const AdminShell()),
       GoRoute(
           path: Routes.unsupported,
           builder: (_, _) => const UnsupportedRoleScreen()),
@@ -64,9 +67,11 @@ final routerProvider = Provider<GoRouter>((ref) {
         return authPages ? null : Routes.login;
       }
 
+      // Each role has exactly one portal. Any other location — including a
+      // URL typed into the browser, e.g. a farmer opening /admin — is sent
+      // back to the role's own portal.
       final home = _homeFor(auth.role);
-      if (loc == Routes.splash || authPages) return home;
-      return null;
+      return loc == home ? null : home;
     },
   );
 });
@@ -74,9 +79,7 @@ final routerProvider = Provider<GoRouter>((ref) {
 String _homeFor(UserRole? role) => switch (role) {
       UserRole.farmer => Routes.farmer,
       UserRole.cooperative => Routes.coop,
-      UserRole.technician ||
-      UserRole.mao ||
-      UserRole.baw =>
-        Routes.technician,
+      UserRole.technician || UserRole.baw => Routes.technician,
+      UserRole.mao => Routes.admin,
       _ => Routes.unsupported,
     };

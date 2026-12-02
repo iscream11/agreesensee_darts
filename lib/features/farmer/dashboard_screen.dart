@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/logic/saturation_engine.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/async_value_view.dart';
@@ -191,90 +190,10 @@ class _DashboardBody extends ConsumerWidget {
         const SizedBox(height: 16),
         _DueActivities(),
         const SizedBox(height: 16),
-        const _FarmerBagsakanCard(),
-        const SizedBox(height: 16),
-        _SaturationAlert(),
-        const SizedBox(height: 16),
         _ActiveDeclarations(active: active.take(3).toList()),
         const SizedBox(height: 16),
         _TechnicianCard(),
       ],
-    );
-  }
-}
-
-/// Surfaces the single highest-risk saturation result so the farmer is warned
-/// before planting (Objective 1).
-class _SaturationAlert extends ConsumerWidget {
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final saturation = ref.watch(saturationProvider);
-    return saturation.maybeWhen(
-      orElse: () => const SizedBox.shrink(),
-      data: (results) {
-        final highest = results.isEmpty ? null : results.first;
-        if (highest == null || highest.level == SaturationLevel.low) {
-          return SectionCard(
-            title: 'Market saturation',
-            icon: Icons.balance,
-            child: Row(
-              children: [
-                const Icon(Icons.check_circle, color: AppColors.success),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'No high-risk oversupply detected for your area right now. '
-                    'Good time to plan plantings.',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-        return _SaturationCard(result: highest);
-      },
-    );
-  }
-}
-
-class _SaturationCard extends StatelessWidget {
-  const _SaturationCard({required this.result});
-  final SaturationResult result;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = switch (result.level) {
-      SaturationLevel.high => AppColors.riskHigh,
-      SaturationLevel.moderate => AppColors.riskModerate,
-      SaturationLevel.low => AppColors.riskLow,
-    };
-    return SectionCard(
-      title: 'Oversupply watch',
-      icon: Icons.warning_amber,
-      trailing: StatusChip.saturation(result.level, dense: true),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            '${result.cropName} — expected supply ${Fmt.tons(result.expectedSupplyTons)} '
-            'vs demand ${Fmt.tons(result.demandTons)}',
-            style: const TextStyle(fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 10),
-          RatioBar(value: result.index / 2, color: color, height: 12),
-          const SizedBox(height: 8),
-          Text(
-            'Saturation Index ${result.index.toStringAsFixed(2)} '
-            '(${result.contributingDeclarations} active declarations). '
-            '${result.level == SaturationLevel.high ? 'Consider an alternative crop in the Advisory tab.' : 'Supply is near balance.'}',
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -450,120 +369,3 @@ class _TechnicianCard extends ConsumerWidget {
   }
 }
 
-/// Shows the farmer's expected drop-off Bagsakan (inferred from their previous
-/// harvest) and highlights which crops at that bagsakan currently have low
-/// supply vs. possible oversupply.
-class _FarmerBagsakanCard extends ConsumerWidget {
-  const _FarmerBagsakanCard();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final profile = ref.watch(farmerContextProvider);
-    if (profile == null) return const SizedBox.shrink();
-
-    final expectedIdAsync =
-        ref.watch(expectedBagsakanForFarmerProvider(profile.id));
-    final summariesAsync = ref.watch(bagsakanSaturationProvider);
-    final theme = Theme.of(context);
-
-    return summariesAsync.maybeWhen(
-      orElse: () => const SizedBox.shrink(),
-      data: (summaries) {
-        if (summaries.isEmpty) return const SizedBox.shrink();
-        final expectedId = expectedIdAsync.valueOrNull;
-        final summary = summaries.firstWhere(
-          (s) => s.bagsakan.id == expectedId,
-          orElse: () => summaries.first,
-        );
-        final lowCrops = summary.lowSupplyCrops;
-        final highCrops = summary.oversuppliedCrops;
-
-        return SectionCard(
-          title: 'Your Expected Bagsakan',
-          subtitle: '${summary.bagsakan.name} • Brgy. ${summary.bagsakan.barangay}',
-          icon: Icons.storefront,
-          trailing: StatusChip.saturation(summary.overallLevel, dense: true),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Based on your previous harvest drop-off, your next cropping '
-                'cycle is projected to deliver here. Current 90-day bagsakan '
-                'outlook:',
-                style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: MetricTile(
-                      label: 'Expected supply',
-                      value: Fmt.tons(summary.totalExpectedSupplyTons),
-                      icon: Icons.agriculture,
-                      color: AppColors.primary,
-                      caption: 'from standing crops',
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: MetricTile(
-                      label: 'Bagsakan demand',
-                      value: Fmt.tons(summary.totalDemandTons),
-                      icon: Icons.inventory_2_outlined,
-                      color: AppColors.info,
-                      caption:
-                          '${Fmt.tons(summary.totalDeliveredTons)} delivered past cycle',
-                    ),
-                  ),
-                ],
-              ),
-              if (lowCrops.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.check_circle,
-                        size: 16, color: AppColors.success),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Good to plant now (low supply vs. demand): '
-                        '${lowCrops.take(4).map((c) => '${c.cropName} (${(c.index * 100).round()}%)').join(', ')}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.success,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-              if (highCrops.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(Icons.warning_amber_rounded,
-                        size: 16, color: AppColors.riskHigh),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        'Oversupply risk at this bagsakan: '
-                        '${highCrops.map((c) => '${c.cropName} (${(c.index * 100).round()}%)').join(', ')}',
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.riskHigh,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        );
-      },
-    );
-  }
-}

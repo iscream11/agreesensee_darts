@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/rsbsa.dart';
 import '../../models/profile.dart';
 import '../../providers/auth_controller.dart';
 import '../farmer/advisory_screen.dart';
@@ -155,7 +156,7 @@ class _ActingBanner extends StatelessWidget {
                     ),
                     Text(
                       'Brgy. ${farmer.barangay ?? '—'}'
-                      '${farmer.rsbsaNumber != null ? ' • RSBSA ${farmer.rsbsaNumber}' : ''}'
+                      '${farmer.rsbsaNumber != null ? ' • RSBSA ${Rsbsa.displayLabel(farmer.rsbsaNumber!)}' : ''}'
                       ' • Changes are saved to this farmer\'s records',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

@@ -1,3 +1,5 @@
+import 'rsbsa.dart';
+
 /// Reusable `TextFormField` validators. Each returns `null` when valid and an
 /// error string otherwise.
 class Validators {
@@ -41,20 +43,12 @@ class Validators {
     return null;
   }
 
-  /// RSBSA registry number — the national farmer registry ID used to confirm a
-  /// farmer really is a Tubungan resident. Format varies across issuances, so
-  /// this checks shape (digits and dashes, 8–20 characters) rather than a rigid
-  /// mask that would reject valid cards.
-  static String? rsbsa(String? value, {bool optional = false}) {
-    if (value == null || value.trim().isEmpty) {
-      return optional ? null : 'RSBSA number is required';
-    }
-    final v = value.trim();
-    if (!RegExp(r'^[0-9\-]{8,20}$').hasMatch(v)) {
-      return 'Enter the number as printed on your RSBSA card';
-    }
-    return null;
-  }
+  /// RSBSA reference number — the national farmer registry ID used to confirm
+  /// a farmer really is a Tubungan resident. Must be the 15-digit reference
+  /// number (`RR-PP-MM-BBB-SSSSSS`); dashes and spaces are optional. See
+  /// [Rsbsa] for the format.
+  static String? rsbsa(String? value, {bool optional = false}) =>
+      Rsbsa.validate(value, optional: optional);
 
   static String? phone(String? value) {
     if (value == null || value.trim().isEmpty) return 'Contact number is required';

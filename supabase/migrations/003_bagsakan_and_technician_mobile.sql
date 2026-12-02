@@ -14,7 +14,7 @@ create table if not exists public.bagsakans (
   barangay          text not null,
   contact_person    text,
   contact_number    text,
-  capacity_tons     numeric not null default 50,
+  capacity_tons     numeric not null default 0,  -- 0 = not recorded
   crop_demand_tons  jsonb not null default '{}'::jsonb,
   created_by        uuid,
   notes             text,
@@ -80,37 +80,25 @@ on conflict (id) do update
       capacity_tons    = excluded.capacity_tons,
       crop_demand_tons = excluded.crop_demand_tons;
 
--- 5. Backfill existing production_reports & declarations to link with Bagsakans
-update public.production_reports
-   set bagsakan_id = 'b0000000-0000-4000-8000-000000000001'
- where bagsakan_id is null
-   and sold_to_channel = 'bagsakan';
+-- 5. No invented links for existing records ----------------------------------
+-- Earlier versions of this step guessed a hub for every existing production
+-- report from its sales channel (bagsakan -> Tubungan, direct_market -> Iloilo
+-- Terminal, neighbouring_municipality -> Guimbal) and gave every declaration a
+-- hub (the farmer's default, else Tubungan). Nobody recorded those hubs, so the
+-- guesses were removed: bagsakan_id stays null until a farmer or technician
+-- records where the produce went. Databases that already ran the old version
+-- are repaired, as far as is possible, by migration 005.
 
-update public.production_reports
-   set bagsakan_id = 'b0000000-0000-4000-8000-000000000003'
- where bagsakan_id is null
-   and sold_to_channel = 'direct_market';
-
-update public.production_reports
-   set bagsakan_id = 'b0000000-0000-4000-8000-000000000002'
- where bagsakan_id is null
-   and sold_to_channel = 'neighbouring_municipality';
-
--- Set each farmer's default_bagsakan_id from their latest production report
+-- A farmer's usual bagsakan is derived only from a delivery that was actually
+-- recorded through the bagsakan channel with a hub named.
 update public.profiles p
    set default_bagsakan_id = sub.bagsakan_id
   from (
     select distinct on (farmer_id) farmer_id, bagsakan_id
       from public.production_reports
      where bagsakan_id is not null
+       and sold_to_channel = 'bagsakan'
      order by farmer_id, harvested_on desc
   ) sub
  where p.id = sub.farmer_id
    and p.default_bagsakan_id is null;
-
--- Backfill standing declarations with the farmer's expected bagsakan
-update public.crop_declarations d
-   set bagsakan_id = coalesce(p.default_bagsakan_id, 'b0000000-0000-4000-8000-000000000001')
-  from public.profiles p
- where d.farmer_id = p.id
-   and d.bagsakan_id is null;

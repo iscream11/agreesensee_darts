@@ -18,7 +18,7 @@ class Bagsakan extends Equatable {
     required this.barangay,
     this.contactPerson,
     this.contactNumber,
-    this.capacityTons = 50,
+    this.capacityTons = 0,
     this.cropDemandTons = const {},
     this.createdBy,
     this.notes,
@@ -33,12 +33,14 @@ class Bagsakan extends Equatable {
   final String? contactPerson;
   final String? contactNumber;
 
-  /// Overall 90-day cropping-cycle absorption capacity (metric tons).
+  /// Overall 90-day absorption capacity (metric tons): the sum of the per-crop
+  /// demand a technician recorded. 0 means nothing was recorded — no default
+  /// capacity is assumed.
   final double capacityTons;
 
-  /// Per-crop 90-day demand (metric tons), keyed by `cropId`.
-  /// When a crop is not explicitly listed in [cropDemandTons], its share is
-  /// estimated proportionally from [capacityTons] and the catalog demand mix.
+  /// Per-crop 90-day demand (metric tons), keyed by `cropId`, exactly as a
+  /// technician recorded it. A crop that is not listed has **no recorded
+  /// demand** at this bagsakan — it is not estimated from [capacityTons].
   final Map<String, double> cropDemandTons;
 
   /// Profile ID of the Technician or MAO who registered this bagsakan.
@@ -63,7 +65,7 @@ class Bagsakan extends Equatable {
       barangay: asString(map['barangay']),
       contactPerson: asStringOrNull(map['contact_person']),
       contactNumber: asStringOrNull(map['contact_number']),
-      capacityTons: asDouble(map['capacity_tons'], 50),
+      capacityTons: asDouble(map['capacity_tons']),
       cropDemandTons: parsedDemand,
       createdBy: asStringOrNull(map['created_by']),
       notes: asStringOrNull(map['notes']),
@@ -107,16 +109,23 @@ class Bagsakan extends Equatable {
         createdAt: createdAt,
       );
 
-  /// Resolved 90-day demand (tons) for [cropId] at this bagsakan.
+  /// True when a technician recorded this bagsakan's demand for [cropId].
+  bool hasRecordedDemandFor(String cropId) =>
+      (cropDemandTons[cropId] ?? 0) > 0;
+
+  /// Recorded 90-day demand (tons) for [cropId] at this bagsakan, or 0 when
+  /// none was recorded. Callers must treat 0 as "not recorded", not as "no
+  /// buyers": a missing figure is never filled in with an estimate.
   double demandForCropTons(String cropId) {
-    final explicit = cropDemandTons[cropId];
-    if (explicit != null && explicit > 0) return explicit;
-    final totalCatalog = CropCatalog.crops
-        .fold<double>(0, (sum, c) => sum + c.projectedDemandTons);
-    final cropCatalog = CropCatalog.byIdOrFirst(cropId).projectedDemandTons;
-    if (totalCatalog <= 0) return capacityTons / CropCatalog.crops.length;
-    return capacityTons * (cropCatalog / totalCatalog);
+    final recorded = cropDemandTons[cropId];
+    return (recorded != null && recorded > 0) ? recorded : 0;
   }
+
+  /// Crops in the catalog with no recorded demand at this bagsakan.
+  List<String> get cropsWithoutRecordedDemand => [
+        for (final c in CropCatalog.crops)
+          if (!hasRecordedDemandFor(c.id)) c.id,
+      ];
 
   @override
   List<Object?> get props => [

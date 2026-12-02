@@ -9,6 +9,7 @@ import '../data/agronomy_dataset.dart';
 import '../data/market_dataset.dart';
 import '../repositories/auth_repository.dart';
 import '../repositories/entity_repositories.dart';
+import '../repositories/rsbsa_repository.dart';
 
 /// Holds singletons resolved during app bootstrap (see `main.dart`), injected
 /// into the provider graph via [ProviderScope] overrides.
@@ -67,6 +68,14 @@ final connectivityProvider = StreamProvider<bool>((ref) {
 
 final authRepositoryProvider = Provider<AuthRepository>(
   (ref) => AuthRepository(
+    client: ref.watch(supabaseClientProvider),
+    cache: ref.watch(localCacheProvider),
+  ),
+);
+
+/// Read-only access to the MAO's RSBSA registry (registration pre-fill).
+final rsbsaRepositoryProvider = Provider<RsbsaRepository>(
+  (ref) => RsbsaRepository(
     client: ref.watch(supabaseClientProvider),
     cache: ref.watch(localCacheProvider),
   ),

@@ -45,3 +45,8 @@ app.*.map.json
 /android/app/release
 .env
 .mcp.json
+
+# MAO RSBSA exports contain personal data; never commit them (template only).
+/datasets/rsbsa_*.csv
+/datasets/rsbsa_*.xlsx
+!/datasets/rsbsa_registry_template.csv

@@ -4,6 +4,7 @@ import '../core/constants/app_constants.dart';
 import '../core/logic/crop_calendar_engine.dart';
 import '../core/logic/harvest_sync_engine.dart';
 import '../core/logic/recommendation_engine.dart';
+import '../core/logic/registry_audit.dart';
 import '../core/logic/saturation_engine.dart';
 import '../core/logic/suitability_engine.dart';
 import '../models/bagsakan.dart';
@@ -130,6 +131,31 @@ final allFarmersProvider =
   return ref.watch(authRepositoryProvider).fetchFarmers();
 });
 
+/// Technician, MAO, and BAW accounts — resolves "recorded by" / "verified by"
+/// ids to people.
+final allStaffProvider = FutureProvider.autoDispose<List<Profile>>((ref) async {
+  return ref.watch(authRepositoryProvider).fetchStaff();
+});
+
+/// Registry totals and integrity checks — the **one** computation behind the
+/// Technician dashboard and the MAO/Admin overview, so both portals report
+/// identical figures from identical records.
+final registrySummaryProvider =
+    FutureProvider.autoDispose<RegistrySummary>((ref) async {
+  final results = await Future.wait([
+    ref.watch(allFarmersProvider.future),
+    ref.watch(allStaffProvider.future),
+  ]);
+  return RegistryAudit.summarize(
+    farmers: results[0],
+    staff: results[1],
+    farms: await ref.watch(allFarmsProvider.future),
+    declarations: await ref.watch(allDeclarationsProvider.future),
+    reports: await ref.watch(allProductionReportsProvider.future),
+    bagsakans: await ref.watch(bagsakansProvider.future),
+  );
+});
+
 /// All farms across farmers (for Technician / MAO field portal).
 final allFarmsProvider = FutureProvider.autoDispose<List<Farm>>((ref) async {
   return ref.watch(farmRepositoryProvider).all();
@@ -156,8 +182,17 @@ final productionForFarmerProvider = FutureProvider.autoDispose
 
 /// Resolves the expected Bagsakan ID for a farmer's next cropping period based
 /// on where they delivered in their previous harvest (or interview record).
+/// Null when nothing on record says where the farmer delivers.
 final expectedBagsakanForFarmerProvider = FutureProvider.autoDispose
     .family<String?, String>((ref, farmerId) async {
+  final info =
+      await ref.watch(expectedBagsakanInfoForFarmerProvider(farmerId).future);
+  return info?.bagsakanId;
+});
+
+/// The farmer's expected bagsakan together with the record it came from.
+final expectedBagsakanInfoForFarmerProvider = FutureProvider.autoDispose
+    .family<ExpectedBagsakan?, String>((ref, farmerId) async {
   final bagsakans = await ref.watch(bagsakansProvider.future);
   final reports = await ref.watch(productionForFarmerProvider(farmerId).future);
   final declarations =
@@ -173,7 +208,7 @@ final expectedBagsakanForFarmerProvider = FutureProvider.autoDispose
       }
     }
   }
-  return SaturationEngine.expectedBagsakanIdForFarmer(
+  return SaturationEngine.expectedBagsakanForFarmer(
     farmerId: farmerId,
     bagsakans: bagsakans,
     reports: reports,
@@ -249,6 +284,15 @@ final cooperativeProvider =
   final coopId = profile?.cooperativeId;
   if (coopId == null) return null;
   return ref.watch(cooperativeRepositoryProvider).byId(coopId);
+});
+
+/// Every cooperative on record, by name — the choices offered when an account
+/// records which cooperative it belongs to. Membership is always an explicit
+/// choice; no account is attached to a cooperative by default.
+final allCooperativesProvider =
+    FutureProvider.autoDispose<List<Cooperative>>((ref) async {
+  final coops = await ref.watch(cooperativeRepositoryProvider).fetchAll();
+  return [...coops]..sort((a, b) => a.name.compareTo(b.name));
 });
 
 /// Buy-back programs / alternative market channels for the cooperative.
@@ -438,6 +482,7 @@ final recommendationsProvider =
     demandOverrides: demand,
     calibration: ref.watch(calibrationProvider),
     agronomy: ref.watch(agronomyDatasetProvider),
+    window: ref.watch(saturationWindowProvider),
   );
 });
 
@@ -455,6 +500,7 @@ final recommendationsForBarangayProvider = FutureProvider.autoDispose
     demandOverrides: demand,
     calibration: ref.watch(calibrationProvider),
     agronomy: ref.watch(agronomyDatasetProvider),
+    window: ref.watch(saturationWindowProvider),
   );
 });
 
