@@ -31,7 +31,7 @@ class _SuitabilityScreenState extends ConsumerState<SuitabilityScreen> {
   @override
   void initState() {
     super.initState();
-    _barangay = ref.read(currentProfileProvider)?.barangay;
+    _barangay = ref.read(farmerContextProvider)?.barangay;
   }
 
   @override

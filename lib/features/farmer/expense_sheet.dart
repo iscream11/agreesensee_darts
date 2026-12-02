@@ -49,7 +49,7 @@ class _ExpenseSheetState extends ConsumerState<_ExpenseSheet> {
 
   Future<void> _save() async {
     if (!_formKey.currentState!.validate()) return;
-    final profile = ref.read(currentProfileProvider);
+    final profile = ref.read(farmerContextProvider);
     if (profile == null) return;
     setState(() => _saving = true);
     final expense = Expense(

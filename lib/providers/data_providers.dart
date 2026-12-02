@@ -26,7 +26,7 @@ import 'core_providers.dart';
 
 /// Farms owned by the signed-in farmer.
 final farmsProvider = FutureProvider.autoDispose<List<Farm>>((ref) async {
-  final profile = ref.watch(currentProfileProvider);
+  final profile = ref.watch(farmerContextProvider);
   if (profile == null) return const [];
   return ref.watch(farmRepositoryProvider).forOwner(profile.id);
 });
@@ -40,7 +40,7 @@ final primaryFarmProvider = FutureProvider.autoDispose<Farm?>((ref) async {
 /// Crop declarations owned by the signed-in farmer.
 final declarationsProvider =
     FutureProvider.autoDispose<List<CropDeclaration>>((ref) async {
-  final profile = ref.watch(currentProfileProvider);
+  final profile = ref.watch(farmerContextProvider);
   if (profile == null) return const [];
   return ref.watch(declarationRepositoryProvider).forFarmer(profile.id);
 });
@@ -58,7 +58,9 @@ final allDeclarationsProvider =
 /// declare 50 ha, which the app previously allowed without complaint.
 final committedAreaProvider =
     FutureProvider.autoDispose.family<double, String>((ref, farmId) async {
-  final declarations = await ref.watch(declarationsProvider.future);
+  // Scoped by farm, not by whoever is signed in: a technician recording a
+  // planting for a farmer must see that farmer's committed land, not their own.
+  final declarations = await ref.watch(allDeclarationsProvider.future);
   return declarations
       .where((d) => d.farmId == farmId && d.status.isActive)
       .fold<double>(0, (sum, d) => sum + d.areaHa);
@@ -73,7 +75,7 @@ final expensesForDeclarationProvider = FutureProvider.autoDispose
 /// All expenses logged by the signed-in farmer.
 final farmerExpensesProvider =
     FutureProvider.autoDispose<List<Expense>>((ref) async {
-  final profile = ref.watch(currentProfileProvider);
+  final profile = ref.watch(farmerContextProvider);
   if (profile == null) return const [];
   return ref.watch(expenseRepositoryProvider).forFarmer(profile.id);
 });
@@ -81,7 +83,7 @@ final farmerExpensesProvider =
 /// The farmer's agronomic logbook.
 final logbookProvider =
     FutureProvider.autoDispose<List<LogbookEntry>>((ref) async {
-  final profile = ref.watch(currentProfileProvider);
+  final profile = ref.watch(farmerContextProvider);
   if (profile == null) return const [];
   return ref.watch(logbookRepositoryProvider).forFarmer(profile.id);
 });
@@ -89,7 +91,7 @@ final logbookProvider =
 /// The farmer's calamity / incident reports.
 final calamityProvider =
     FutureProvider.autoDispose<List<CalamityReport>>((ref) async {
-  final profile = ref.watch(currentProfileProvider);
+  final profile = ref.watch(farmerContextProvider);
   if (profile == null) return const [];
   return ref.watch(calamityRepositoryProvider).forFarmer(profile.id);
 });
@@ -97,7 +99,7 @@ final calamityProvider =
 /// The farmer's post-harvest production reports.
 final productionReportsProvider =
     FutureProvider.autoDispose<List<ProductionReport>>((ref) async {
-  final profile = ref.watch(currentProfileProvider);
+  final profile = ref.watch(farmerContextProvider);
   if (profile == null) return const [];
   return ref.watch(productionRepositoryProvider).forFarmer(profile.id);
 });
@@ -160,7 +162,7 @@ final expectedBagsakanForFarmerProvider = FutureProvider.autoDispose
   final reports = await ref.watch(productionForFarmerProvider(farmerId).future);
   final declarations =
       await ref.watch(declarationsForFarmerProvider(farmerId).future);
-  final current = ref.watch(currentProfileProvider);
+  final current = ref.watch(farmerContextProvider);
   Profile? profile = current?.id == farmerId ? current : null;
   if (profile == null) {
     final farmers = await ref.watch(allFarmersProvider.future);
@@ -202,7 +204,7 @@ final bagsakanSaturationProvider =
 /// Every scheduled operation for the signed-in farmer, across declarations.
 final plannedActivitiesProvider =
     FutureProvider.autoDispose<List<PlannedActivity>>((ref) async {
-  final profile = ref.watch(currentProfileProvider);
+  final profile = ref.watch(farmerContextProvider);
   if (profile == null) return const [];
   return ref.watch(plannedActivityRepositoryProvider).forFarmer(profile.id);
 });
@@ -243,7 +245,7 @@ final upcomingActivitiesProvider =
 /// The cooperative the signed-in user belongs to / administers.
 final cooperativeProvider =
     FutureProvider.autoDispose<Cooperative?>((ref) async {
-  final profile = ref.watch(currentProfileProvider);
+  final profile = ref.watch(farmerContextProvider);
   final coopId = profile?.cooperativeId;
   if (coopId == null) return null;
   return ref.watch(cooperativeRepositoryProvider).byId(coopId);
@@ -291,7 +293,7 @@ final assignedTechnicianProvider = FutureProvider.autoDispose
 /// The technician assigned to the signed-in farmer's barangay.
 final myTechnicianProvider =
     FutureProvider.autoDispose<BarangayAssignment?>((ref) async {
-  final barangay = ref.watch(currentProfileProvider)?.barangay;
+  final barangay = ref.watch(farmerContextProvider)?.barangay;
   if (barangay == null) return null;
   return ref.watch(assignedTechnicianProvider(barangay).future);
 });
@@ -427,7 +429,7 @@ final recommendationsProvider =
   final farm = await ref.watch(primaryFarmProvider.future);
   final declarations = await ref.watch(allDeclarationsProvider.future);
   final demand = await ref.watch(demandFiguresProvider.future);
-  final profile = ref.watch(currentProfileProvider);
+  final profile = ref.watch(farmerContextProvider);
   return RecommendationEngine.recommend(
     farm: farm,
     allDeclarations: declarations,
@@ -478,7 +480,7 @@ final suitabilityForBarangayProvider = Provider.autoDispose
 /// the top when known.
 final suitabilityMatrixProvider =
     Provider.autoDispose<SuitabilityMatrix>((ref) {
-  final barangay = ref.watch(currentProfileProvider)?.barangay;
+  final barangay = ref.watch(farmerContextProvider)?.barangay;
   return SuitabilityEngine.matrix(
     agronomy: ref.watch(agronomyDatasetProvider),
     focusBarangay: barangay,

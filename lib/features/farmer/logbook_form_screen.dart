@@ -96,7 +96,7 @@ class _LogbookFormScreenState extends ConsumerState<LogbookFormScreen> {
       return;
     }
 
-    final profile = ref.read(currentProfileProvider);
+    final profile = ref.read(farmerContextProvider);
     if (profile == null) return;
     setState(() => _saving = true);
 

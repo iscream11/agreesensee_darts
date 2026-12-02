@@ -41,7 +41,7 @@ class _FarmFormScreenState extends ConsumerState<FarmFormScreen> {
       _barangay = e.barangay;
       _previousCrops.addAll(e.previousCrops);
     } else {
-      _barangay = ref.read(currentProfileProvider)?.barangay;
+      _barangay = ref.read(farmerContextProvider)?.barangay;
     }
   }
 
@@ -60,7 +60,7 @@ class _FarmFormScreenState extends ConsumerState<FarmFormScreen> {
           const SnackBar(content: Text('Please select a barangay')));
       return;
     }
-    final profile = ref.read(currentProfileProvider);
+    final profile = ref.read(farmerContextProvider);
     if (profile == null) return;
     setState(() => _saving = true);
     final base = widget.existing;

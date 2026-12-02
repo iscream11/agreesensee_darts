@@ -95,6 +95,7 @@ class AuthController extends Notifier<AuthState> {
 
   Future<void> signOut() async {
     await _repo.signOut();
+    ref.read(actingFarmerProvider.notifier).state = null;
     state = const AuthState(isLoading: false);
   }
 }
@@ -105,3 +106,29 @@ final authControllerProvider =
 /// Convenience: the signed-in profile (or null).
 final currentProfileProvider =
     Provider<Profile?>((ref) => ref.watch(authControllerProvider).profile);
+
+/// The farmer a Technician / MAO / BAW is currently acting on behalf of, while
+/// a farmer workspace is open. Null in every other situation — including the
+/// whole Farmer portal, where the signed-in farmer is always the subject.
+final actingFarmerProvider = StateProvider<Profile?>((ref) => null);
+
+/// The farmer whose data the farmer-portal screens show and write to.
+///
+/// This is the farmer being assisted when a technician has opened their
+/// workspace, and otherwise the signed-in user. Farmer-scoped reads and form
+/// submissions resolve their subject through this provider, so a technician can
+/// do everything a farmer can do — declare crops, keep the logbook, log
+/// expenses, report calamities, record harvests — on that farmer's behalf.
+///
+/// Use [currentProfileProvider] instead wherever the question is *who is
+/// signed in* (for example, stamping `recorded_by` on a record).
+final farmerContextProvider = Provider<Profile?>((ref) {
+  return ref.watch(actingFarmerProvider) ?? ref.watch(currentProfileProvider);
+});
+
+/// True while a technician is working inside a farmer's workspace.
+final isActingForFarmerProvider = Provider<bool>((ref) {
+  final acting = ref.watch(actingFarmerProvider);
+  if (acting == null) return false;
+  return acting.id != ref.watch(currentProfileProvider)?.id;
+});

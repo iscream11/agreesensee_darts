@@ -40,7 +40,7 @@ class _CalamityFormScreenState extends ConsumerState<CalamityFormScreen> {
   @override
   void initState() {
     super.initState();
-    _barangay = ref.read(currentProfileProvider)?.barangay;
+    _barangay = ref.read(farmerContextProvider)?.barangay;
   }
 
   @override
@@ -58,7 +58,7 @@ class _CalamityFormScreenState extends ConsumerState<CalamityFormScreen> {
           const SnackBar(content: Text('Please select the barangay')));
       return;
     }
-    final profile = ref.read(currentProfileProvider);
+    final profile = ref.read(farmerContextProvider);
     if (profile == null) return;
     setState(() => _saving = true);
 

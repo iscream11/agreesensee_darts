@@ -66,7 +66,7 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
   bool get _isEdit => widget.existing != null;
 
   Profile? get _effectiveFarmer =>
-      widget.targetFarmer ?? ref.read(currentProfileProvider);
+      widget.targetFarmer ?? ref.read(farmerContextProvider);
 
   AgronomyDataset get _agronomy => ref.read(agronomyDatasetProvider);
 
@@ -142,7 +142,7 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
       return;
     }
     final signedIn = ref.read(currentProfileProvider);
-    final farmer = widget.targetFarmer ?? signedIn;
+    final farmer = widget.targetFarmer ?? ref.read(farmerContextProvider);
     if (farmer == null) return;
 
     Farm? farm;
@@ -311,7 +311,14 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
     final agronomy = ref.watch(agronomyDatasetProvider);
     final varieties = agronomy.varietiesFor(_cropId);
     final companionOptions = CropCatalog.crops.where((c) => c.id != _cropId);
-    final farmer = widget.targetFarmer ?? ref.watch(currentProfileProvider);
+    final farmer = widget.targetFarmer ?? ref.watch(farmerContextProvider);
+    // The banner shows whenever someone other than the farmer is encoding —
+    // from the roster's quick action or from inside the farmer's workspace.
+    final signedIn = ref.watch(currentProfileProvider);
+    final encodingFor = farmer != null && signedIn != null &&
+            signedIn.id != farmer.id
+        ? farmer
+        : null;
     final farmAsync = widget.targetFarmer != null
         ? ref
             .watch(farmsForFarmerProvider(widget.targetFarmer!.id))
@@ -372,8 +379,8 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
       appBar: AppBar(
         title: Text(_isEdit
             ? 'Edit Declaration'
-            : widget.targetFarmer != null
-                ? 'Record Planting • ${widget.targetFarmer!.fullName}'
+            : encodingFor != null
+                ? 'Declare Crop • ${encodingFor.fullName}'
                 : 'Declare a Crop'),
       ),
       body: Form(
@@ -381,8 +388,8 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            if (widget.targetFarmer != null) ...[
-              _TechnicianEncodingBanner(farmer: widget.targetFarmer!),
+            if (encodingFor != null) ...[
+              _TechnicianEncodingBanner(farmer: encodingFor),
               const SizedBox(height: 14),
             ],
             if (bagsakans.isNotEmpty) ...[

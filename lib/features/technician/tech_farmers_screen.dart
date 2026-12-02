@@ -22,6 +22,7 @@ import '../farmer/declaration_detail_screen.dart';
 import '../farmer/declaration_form_screen.dart';
 import '../farmer/production_report_sheet.dart';
 import 'tech_bagsakan_screen.dart';
+import 'tech_farmer_workspace_screen.dart';
 
 /// Technician / MAO farmer directory and field-recording screen.
 ///
@@ -289,6 +290,18 @@ class _FarmerRosterCard extends ConsumerWidget {
               spacing: 8,
               runSpacing: 8,
               children: [
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 38),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 12, vertical: 8),
+                    textStyle: const TextStyle(
+                        fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                  onPressed: () => openFarmerWorkspace(context, farmer),
+                  icon: const Icon(Icons.open_in_new, size: 16),
+                  label: const Text('Manage as Farmer'),
+                ),
                 FilledButton.tonalIcon(
                   style: FilledButton.styleFrom(
                     minimumSize: const Size(0, 38),

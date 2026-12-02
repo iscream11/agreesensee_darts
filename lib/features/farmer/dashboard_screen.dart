@@ -25,7 +25,7 @@ class FarmerDashboardScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final profile = ref.watch(currentProfileProvider);
+    final profile = ref.watch(farmerContextProvider);
     final declarations = ref.watch(declarationsProvider);
 
     return Scaffold(
@@ -389,7 +389,7 @@ class _TechnicianCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final assignment = ref.watch(myTechnicianProvider);
-    final barangay = ref.watch(currentProfileProvider)?.barangay;
+    final barangay = ref.watch(farmerContextProvider)?.barangay;
     final theme = Theme.of(context);
 
     return assignment.maybeWhen(
@@ -458,7 +458,7 @@ class _FarmerBagsakanCard extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final profile = ref.watch(currentProfileProvider);
+    final profile = ref.watch(farmerContextProvider);
     if (profile == null) return const SizedBox.shrink();
 
     final expectedIdAsync =

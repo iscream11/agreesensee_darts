@@ -19,7 +19,7 @@ class FarmerProfileScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final profile = ref.watch(currentProfileProvider);
+    final profile = ref.watch(farmerContextProvider);
     final farmAsync = ref.watch(primaryFarmProvider);
     final declarationsAsync = ref.watch(declarationsProvider);
     final coopAsync = ref.watch(cooperativeProvider);
@@ -132,15 +132,25 @@ class FarmerProfileScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 20),
 
-          OutlinedButton.icon(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.danger,
-              side: const BorderSide(color: AppColors.danger),
+          if (ref.watch(isActingForFarmerProvider))
+            // A technician inside a farmer's workspace leaves the workspace —
+            // they must never sign themselves out from the farmer's screen.
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).maybePop(),
+              icon: const Icon(Icons.exit_to_app),
+              label: const Text('Exit Farmer Workspace'),
+            )
+          else
+            OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: AppColors.danger,
+                side: const BorderSide(color: AppColors.danger),
+              ),
+              onPressed: () =>
+                  ref.read(authControllerProvider.notifier).signOut(),
+              icon: const Icon(Icons.logout),
+              label: const Text('Sign Out'),
             ),
-            onPressed: () => ref.read(authControllerProvider.notifier).signOut(),
-            icon: const Icon(Icons.logout),
-            label: const Text('Sign Out'),
-          ),
           const SizedBox(height: 16),
           Center(
             child: Text(
