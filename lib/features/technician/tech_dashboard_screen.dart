@@ -1,21 +1,21 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/logic/saturation_engine.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/rsbsa.dart';
 import '../../core/widgets/async_value_view.dart';
 import '../../core/widgets/section_card.dart';
-import '../../core/widgets/status_chip.dart';
 import '../../models/enums.dart';
 import '../../models/profile.dart';
 import '../../providers/auth_controller.dart';
 import '../../providers/data_providers.dart';
 import '../farmer/declaration_form_screen.dart';
+import '../shared/bagsakan_supply_widgets.dart';
 import '../shared/farmer_verification_actions.dart';
 import '../shared/registry_widgets.dart';
 import 'tech_bagsakan_screen.dart';
+import 'tech_farmer_workspace_screen.dart';
 import 'tech_farmers_screen.dart';
 
 /// Technician / MAO home dashboard on mobile: field-interview actions,
@@ -103,8 +103,12 @@ class TechDashboardScreen extends ConsumerWidget {
                     AsyncValueView(
                       value: summariesAsync,
                       onRetry: () => ref.invalidate(bagsakanSaturationProvider),
-                      data: (summaries) =>
-                          _PlantingClearanceCard(summaries: summaries),
+                      // The same card, from the same records, as the MAO
+                      // overview; each figure opens the farmers behind it.
+                      data: (summaries) => BagsakanSupplyAdvisoryCard(
+                        summaries: summaries,
+                        onOpenFarmer: openFarmerWorkspace,
+                      ),
                     ),
                   ],
                 ),
@@ -231,163 +235,6 @@ class _FieldQuickActionsCard extends ConsumerWidget {
             icon: const Icon(Icons.local_shipping_outlined, size: 18),
             label: const Text('Record Gn Bagsak'),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Shows at a glance which crops have low supply vs. bagsakan demand ("okay
-/// lang magtanom subong ka certain nga crop kay gamay palang man sanda kag
-/// indi pa ma oversupply ang mga bagsakan") vs. which crops are oversupplied.
-class _PlantingClearanceCard extends StatelessWidget {
-  const _PlantingClearanceCard({required this.summaries});
-  final List<BagsakanSaturationSummary> summaries;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    if (summaries.isEmpty) return const SizedBox.shrink();
-
-    return SectionCard(
-      title: 'Bagsakan Supply vs. Demand Advisory',
-      subtitle:
-          'Which crops are safe to plant now without oversupplying the bagsakans',
-      icon: Icons.insights,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (final s in summaries) ...[
-            Container(
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest
-                    .withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.storefront,
-                          size: 18, color: AppColors.primary),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          s.bagsakan.name,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w800, fontSize: 14),
-                        ),
-                      ),
-                      // With no demand on record there is nothing to rate
-                      // supply against, so no level is shown (an index of 0
-                      // would otherwise read as "Low" — safe to plant).
-                      if (s.hasRecordedDemand)
-                        StatusChip.saturation(s.overallLevel, dense: true),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    s.hasRecordedDemand
-                        ? 'Expected supply of crops with recorded demand: '
-                            '${Fmt.tons(s.comparableSupplyTons)} vs demand '
-                            '${Fmt.tons(s.totalDemandTons)} • Recorded past '
-                            'deliveries: ${Fmt.tons(s.totalDeliveredTons)}'
-                        : 'No demand recorded at this bagsakan, so supply '
-                            'cannot be rated. Expected supply: '
-                            '${Fmt.tons(s.totalExpectedSupplyTons)} • Recorded '
-                            'past deliveries: '
-                            '${Fmt.tons(s.totalDeliveredTons)}',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                        color: theme.colorScheme.onSurfaceVariant),
-                  ),
-                  if (s.hasRecordedDemand &&
-                      s.cropsWithoutDemand
-                          .any((c) => c.expectedSupplyTons > 0)) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Not rated (no demand recorded): '
-                      '${s.cropsWithoutDemand.where((c) => c.expectedSupplyTons > 0).map((c) => '${c.cropName} ${Fmt.tons(c.expectedSupplyTons)}').join(', ')}',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.outline),
-                    ),
-                  ],
-                  if (s.lowSupplyCrops.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      '✓ Okay magtanom subong (Low supply / Open demand):',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: AppColors.success,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        for (final c in s.lowSupplyCrops)
-                          Chip(
-                            visualDensity: VisualDensity.compact,
-                            backgroundColor:
-                                AppColors.success.withValues(alpha: 0.10),
-                            side: BorderSide(
-                                color:
-                                    AppColors.success.withValues(alpha: 0.3)),
-                            label: Text(
-                              '${c.cropName}: ${Fmt.tons(c.expectedSupplyTons)} / ${Fmt.tons(c.demandTons)} '
-                              '(${c.farmerCount} farmer${c.farmerCount == 1 ? '' : 's'})',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.success,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                  if (s.oversuppliedCrops.isNotEmpty) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      '⚠ Oversupply watch (Advise alternative crop):',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: AppColors.riskHigh,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        for (final c in s.oversuppliedCrops)
-                          Chip(
-                            visualDensity: VisualDensity.compact,
-                            backgroundColor:
-                                AppColors.riskHigh.withValues(alpha: 0.10),
-                            side: BorderSide(
-                                color:
-                                    AppColors.riskHigh.withValues(alpha: 0.3)),
-                            label: Text(
-                              '${c.cropName}: ${Fmt.tons(c.expectedSupplyTons)} / ${Fmt.tons(c.demandTons)} '
-                              '(${c.farmerCount} farmer${c.farmerCount == 1 ? '' : 's'})',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.riskHigh,
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ],
         ],
       ),
     );

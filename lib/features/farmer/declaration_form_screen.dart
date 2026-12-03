@@ -12,6 +12,7 @@ import '../../core/utils/rsbsa.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/form_fields.dart';
 import '../../data/agronomy_dataset.dart';
+import '../../models/bagsakan.dart';
 import '../../models/crop_declaration.dart';
 import '../../models/enums.dart';
 import '../../models/farm.dart';
@@ -50,16 +51,37 @@ class DeclarationFormScreen extends ConsumerStatefulWidget {
       _DeclarationFormScreenState();
 }
 
+/// Where the selected bagsakan came from, so the form can say so.
+enum _BagsakanSource {
+  /// Stored on the declaration being edited.
+  saved,
+
+  /// Pre-filled from the farmer's records (last delivery, interview, or
+  /// latest declaration).
+  record,
+
+  /// Picked on this form.
+  chosen,
+}
+
 class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
   final _formKey = GlobalKey<FormState>();
   final _area = TextEditingController();
   final _notes = TextEditingController();
 
+  /// Whole-farm area, asked only when a technician encodes for a farmer who
+  /// has no farm on record — never assumed from the plot.
+  final _farmArea = TextEditingController();
+
   String _cropId = CropCatalog.crops.first.id;
   String? _variety;
   DateTime _plantingDate = DateTime.now();
   String? _barangay;
+
+  /// Null means "not decided": the harvest is then counted at no bagsakan
+  /// rather than at one nobody named.
   String? _bagsakanId;
+  _BagsakanSource? _bagsakanSource;
   bool _bagsakanInitialized = false;
   final Set<String> _companions = {};
   bool _submitting = false;
@@ -83,12 +105,13 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
       _plantingDate = e.plantingDate;
       _barangay = e.barangay;
       _bagsakanId = e.bagsakanId;
+      _bagsakanSource = e.bagsakanId != null ? _BagsakanSource.saved : null;
       _bagsakanInitialized = e.bagsakanId != null;
       _companions.addAll(e.companionCropIds);
     } else {
-      final farmer = _effectiveFarmer;
-      _barangay = farmer?.barangay;
-      _bagsakanId = farmer?.defaultBagsakanId;
+      // The bagsakan is pre-filled in build() once the farmer's records
+      // resolve (see expectedBagsakanInfoForFarmerProvider), with its basis.
+      _barangay = _effectiveFarmer?.barangay;
       _variety = _defaultVarietyFor(_cropId);
     }
   }
@@ -102,10 +125,82 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
   void dispose() {
     _area.dispose();
     _notes.dispose();
+    _farmArea.dispose();
     super.dispose();
   }
 
   double get _areaValue => double.tryParse(_area.text.replaceAll(',', '')) ?? 0;
+
+  /// The bagsakan to store: the one selected, if it is registered. While the
+  /// list has not loaded, the selection is kept rather than dropped.
+  String? _bagsakanForSave() {
+    final id = _bagsakanId;
+    if (id == null) return null;
+    final registered = ref.read(bagsakansProvider).valueOrNull;
+    if (registered == null) return id;
+    return registered.any((b) => b.id == id) ? id : null;
+  }
+
+  /// Expected kg of this crop from the farmer's *other* standing plantings —
+  /// one cycle's supply together with this one.
+  double _otherStandingKg(List<CropDeclaration> farmerDeclarations) =>
+      farmerDeclarations
+          .where((d) =>
+              d.status.isActive &&
+              d.cropId == _cropId &&
+              d.id != widget.existing?.id)
+          .fold<double>(0, (s, d) => s + d.expectedYieldKg);
+
+  /// The expected yield this declaration will be saved with.
+  double _plantingKg(DeclarationRisk? risk) =>
+      risk?.expectedYieldKg ?? _fallbackYield();
+
+  /// Asks for a second look when this planting — with the farmer's other
+  /// standing plantings of the crop — reaches the volume one farmer is
+  /// expected to harvest of a crop in a cycle
+  /// ([AppConstants.singleFarmerCycleReviewKg]). The MAO's record checks flag
+  /// the same figure; this gives whoever is typing it the chance to fix a
+  /// mistyped area first. A warning only — the record is theirs to save.
+  Future<bool> _confirmVolume(Profile farmer, DeclarationRisk? risk) async {
+    const limit = AppConstants.singleFarmerCycleReviewKg;
+    final kg = _plantingKg(risk);
+    final others = _otherStandingKg(
+        await ref.read(declarationsForFarmerProvider(farmer.id).future));
+    if (!mounted) return false;
+    if (kg + others < limit) return true;
+
+    final crop = CropCatalog.nameFor(_cropId);
+    final self = ref.read(currentProfileProvider)?.id == farmer.id;
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.scale_outlined,
+            color: AppColors.riskModerate, size: 32),
+        title: const Text('Check the planted area'),
+        content: Text(
+          '${_areaLabel(_areaValue)} of $crop is expected to give '
+          '${Fmt.weightKg(kg)}'
+          '${others > 0 ? ', and ${self ? 'you already have' : '${farmer.fullName} already has'} '
+              '${Fmt.weightKg(others)} of $crop growing — '
+              '${Fmt.weightKg(kg + others)} this cycle' : ''}. '
+          'One farmer is expected to harvest less than ${Fmt.weightKg(limit)} '
+          'of a crop per cycle, so the MAO will see this record flagged for '
+          'verification.\n\n1 ha = 10,000 m² — a 700 m² plot is 0.07 ha.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('Fix the area'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('The area is right'),
+          ),
+        ],
+      ),
+    );
+    return proceed == true;
+  }
 
   /// Harvest date derived from the selected variety's maturity period.
   DateTime get _harvestDate => CropCalendarEngine.harvestDateFor(
@@ -146,32 +241,34 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
     final farmer = widget.targetFarmer ?? ref.read(farmerContextProvider);
     if (farmer == null) return;
 
+    // Resolve the farm first, but write nothing until every check and
+    // confirmation has passed.
     Farm? farm;
+    double? newFarmHa;
     if (widget.targetFarmer != null) {
       final farms =
           await ref.read(farmsForFarmerProvider(farmer.id).future);
       if (farms.isNotEmpty) {
         farm = farms.first;
       } else {
-        // Automatically provision a farm parcel for the interviewed farmer.
-        farm = await ref.read(appActionsProvider).saveFarm(
-              Farm(
-                id: IdGen.uuid(),
-                ownerId: farmer.id,
-                barangay: _barangay!,
-                totalAreaHa: (_areaValue * 1.5).clamp(0.5, 50.0),
-                soilType: 'Clay loam',
-                createdAt: DateTime.now(),
-              ),
-            );
+        // The interviewed farmer has no farm on record. Its area is what the
+        // technician entered; its soil type is left blank, not guessed.
+        newFarmHa = double.tryParse(_farmArea.text.replaceAll(',', ''));
+        if (newFarmHa == null || newFarmHa <= 0) {
+          _toast('Enter ${farmer.fullName}\'s total farm area first.');
+          return;
+        }
+        if (newFarmHa + 1e-9 < _areaValue) {
+          _toast('The farm cannot be smaller than the area being planted.');
+          return;
+        }
       }
     } else {
       farm = await ref.read(primaryFarmProvider.future);
-    }
-
-    if (farm == null) {
-      _toast('Set up your farm profile first (Account tab).');
-      return;
+      if (farm == null) {
+        _toast('Set up your farm profile first (Account tab).');
+        return;
+      }
     }
 
     // Warn — never block. The farmer decides what to plant on their own land.
@@ -179,9 +276,20 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
       final proceed = await _confirmHighRisk(risk);
       if (proceed != true) return;
     }
+    if (!await _confirmVolume(farmer, risk)) return;
+    if (!mounted) return;
 
     setState(() => _submitting = true);
     try {
+      farm ??= await ref.read(appActionsProvider).saveFarm(
+            Farm(
+              id: IdGen.uuid(),
+              ownerId: farmer.id,
+              barangay: _barangay!,
+              totalAreaHa: newFarmHa!,
+              createdAt: DateTime.now(),
+            ),
+          );
       final base = widget.existing;
       final isTechnicianRecording =
           signedIn != null && signedIn.id != farmer.id;
@@ -196,14 +304,14 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
         seedlingSowingDate: _sowingDate,
         expectedHarvestDate: _harvestDate,
         // System-derived, not farmer-entered.
-        expectedYieldKg: risk?.expectedYieldKg ?? _fallbackYield(),
+        expectedYieldKg: _plantingKg(risk),
         projectedPricePerKg: risk?.projectedPricePerKg ??
             CropCatalog.byIdOrFirst(_cropId).baselinePricePerKg,
         riskAtDeclaration: risk?.verdict.wire,
         barangay: _barangay!,
         status: base?.status ?? DeclarationStatus.active,
         companionCropIds: _companions.toList(),
-        bagsakanId: _bagsakanId,
+        bagsakanId: _bagsakanForSave(),
         recordedBy: isTechnicianRecording ? signedIn.id : base?.recordedBy,
         notes: _notes.text.trim().isEmpty ? null : _notes.text.trim(),
         createdAt: base?.createdAt ?? DateTime.now(),
@@ -304,8 +412,64 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
     );
   }
 
-  void _toast(String msg) => ScaffoldMessenger.of(context)
-      .showSnackBar(SnackBar(content: Text(msg)));
+  void _toast(String msg) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  /// Where the selected bagsakan came from — or, with none selected, that
+  /// nothing is assumed and what the records say, if anything.
+  String _bagsakanNote(
+    ExpectedBagsakan? expected, {
+    required List<Bagsakan> bagsakans,
+    required bool forOther,
+  }) {
+    String? nameOf(String? id) {
+      for (final b in bagsakans) {
+        if (b.id == id) return b.name;
+      }
+      return null;
+    }
+
+    String basis(ExpectedBagsakan e) {
+      final since = e.since == null ? '' : ' (${Fmt.date(e.since)})';
+      return switch (e.basis) {
+        ExpectedBagsakanBasis.lastDelivery => forOther
+            ? 'where the farmer delivered their last harvest$since'
+            : 'where you delivered your last harvest$since',
+        ExpectedBagsakanBasis.interview => forOther
+            ? 'the bagsakan recorded at the farmer\'s interview'
+            : 'the bagsakan your technician recorded for you',
+        ExpectedBagsakanBasis.declaration => forOther
+            ? 'the bagsakan on the farmer\'s latest declaration$since'
+            : 'the bagsakan on your latest declaration$since',
+      };
+    }
+
+    if (_bagsakanId != null && nameOf(_bagsakanId) == null) {
+      return 'The bagsakan saved on this declaration is no longer registered. '
+          'Choose one, or leave it as "Not decided yet" — the harvest is then '
+          'counted at no bagsakan.';
+    }
+    const counted =
+        'so this harvest is counted in that bagsakan\'s expected supply.';
+    return switch (_bagsakanSource) {
+      _BagsakanSource.saved => 'As saved on this declaration, $counted',
+      _BagsakanSource.record =>
+        expected != null && expected.bagsakanId == _bagsakanId
+            ? 'Pre-filled from ${basis(expected)}, $counted Change it if '
+                'this harvest goes elsewhere.'
+            : 'Pre-filled from the farmer\'s records, $counted',
+      _BagsakanSource.chosen => 'Chosen on this form, $counted',
+      null => expected == null || nameOf(expected.bagsakanId) == null
+          ? 'Nothing on record says where '
+              '${forOther ? 'this farmer delivers' : 'you deliver'}, so no '
+              'bagsakan is assumed: until one is chosen, this harvest is '
+              'counted at no bagsakan.'
+          : 'Not decided — this harvest is counted at no bagsakan. On record: '
+              '${nameOf(expected.bagsakanId)}, from ${basis(expected)}.',
+    };
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -329,17 +493,27 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
     final bagsakans = ref.watch(bagsakansProvider).valueOrNull ?? const [];
     final bagsakanSummaries =
         ref.watch(bagsakanSaturationProvider).valueOrNull ?? const [];
-    if (farmer != null && !_bagsakanInitialized) {
-      final inferred = ref
-          .watch(expectedBagsakanForFarmerProvider(farmer.id))
-          .valueOrNull;
-      if (inferred != null) {
-        _bagsakanId = inferred;
-        _bagsakanInitialized = true;
-      } else if (bagsakans.isNotEmpty && _bagsakanId == null) {
-        _bagsakanId = bagsakans.first.id;
-      }
+    // Where the farmer's records say they deliver, and on what evidence.
+    // Pre-fills the bagsakan once; with nothing on record it stays "not
+    // decided" — never the first bagsakan in the list, which would add this
+    // harvest to a trading post nobody named.
+    final expectedBagsakan = farmer == null
+        ? null
+        : ref
+            .watch(expectedBagsakanInfoForFarmerProvider(farmer.id))
+            .valueOrNull;
+    if (!_bagsakanInitialized && expectedBagsakan != null) {
+      _bagsakanId = expectedBagsakan.bagsakanId;
+      _bagsakanSource = _BagsakanSource.record;
+      _bagsakanInitialized = true;
     }
+    final shownBagsakanId =
+        bagsakans.any((b) => b.id == _bagsakanId) ? _bagsakanId! : '';
+    // The farmer's own plantings, for the volume check under the area field.
+    final farmerDeclarations = farmer == null
+        ? const <CropDeclaration>[]
+        : ref.watch(declarationsForFarmerProvider(farmer.id)).valueOrNull ??
+            const <CropDeclaration>[];
 
     BagsakanSaturationSummary? selectedBagsakanSummary;
     if (_bagsakanId != null) {
@@ -376,6 +550,20 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
                     ),
             );
 
+    // What the entered area means as a harvest, for the note under the field.
+    final volume = _PlantingVolume(
+      cropName: CropCatalog.nameFor(_cropId),
+      plantingKg: _areaValue > 0 ? _plantingKg(risk) : 0,
+      otherStandingKg: _otherStandingKg(farmerDeclarations),
+    );
+    Widget areaField({double? availableHa, double? totalHa}) => _AreaField(
+          controller: _area,
+          onChanged: _refresh,
+          availableHa: availableHa,
+          totalHa: totalHa,
+          volume: volume,
+        );
+
     return Scaffold(
       appBar: AppBar(
         title: Text(_isEdit
@@ -395,34 +583,47 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
             ],
             if (bagsakans.isNotEmpty) ...[
               AppDropdown<String>(
+                // Keyed on the value: the field reads its value only when
+                // created, and the pre-fill can arrive after the first frame.
+                key: ValueKey('declaration-bagsakan-$shownBagsakanId'),
                 label: 'Expected Bagsakan (next harvest drop-off)',
-                value: bagsakans.any((b) => b.id == _bagsakanId)
-                    ? _bagsakanId
-                    : bagsakans.first.id,
+                value: shownBagsakanId,
                 prefixIcon: Icons.storefront_outlined,
-                items: bagsakans.map((b) => b.id).toList(),
+                items: ['', ...bagsakans.map((b) => b.id)],
                 itemLabel: (id) {
+                  if (id.isEmpty) return 'Not decided yet';
                   final b = bagsakans.firstWhere((e) => e.id == id);
                   return '${b.name} (${b.barangay})';
                 },
                 onChanged: (v) {
                   if (v == null) return;
                   setState(() {
-                    _bagsakanId = v;
+                    _bagsakanId = v.isEmpty ? null : v;
+                    _bagsakanSource =
+                        v.isEmpty ? null : _BagsakanSource.chosen;
                     _bagsakanInitialized = true;
                   });
                 },
               ),
               const SizedBox(height: 6),
               Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.history,
-                      size: 13, color: AppColors.primary),
+                  Icon(
+                      _bagsakanId == null
+                          ? Icons.help_outline
+                          : Icons.history,
+                      size: 13,
+                      color: AppColors.primary),
                   const SizedBox(width: 5),
                   Expanded(
                     child: Text(
-                      'Pre-filled from last harvest drop-off so the system can '
-                      'project next-cycle supply vs. demand at this bagsakan.',
+                      _bagsakanNote(
+                        expectedBagsakan,
+                        bagsakans: bagsakans,
+                        forOther: encodingFor != null,
+                      ),
+                      key: const ValueKey('declaration-bagsakan-note'),
                       style: Theme.of(context).textTheme.labelSmall?.copyWith(
                           color:
                               Theme.of(context).colorScheme.onSurfaceVariant),
@@ -435,8 +636,9 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
                 _BagsakanCropOutlookCard(
                   summary: selectedBagsakanSummary,
                   cropId: _cropId,
-                  additionalYieldTons:
-                      (risk?.expectedYieldKg ?? _fallbackYield()) / 1000.0,
+                  plantingKg: _areaValue > 0 ? _plantingKg(risk) : 0,
+                  harvestDate: _harvestDate,
+                  existing: widget.existing,
                 ),
                 const SizedBox(height: 14),
               ],
@@ -494,25 +696,51 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
             ],
             const SizedBox(height: 14),
 
-            // Area validated against the land the farmer actually has.
+            // Area validated against the land the farmer actually has, and
+            // shown as square metres and kilograms.
             farmAsync.maybeWhen(
-              orElse: () => _AreaField(controller: _area, onChanged: _refresh),
+              orElse: areaField,
               data: (farm) {
                 if (farm == null) {
-                  return _AreaField(controller: _area, onChanged: _refresh);
+                  final target = widget.targetFarmer;
+                  if (target == null) return areaField();
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      areaField(),
+                      const SizedBox(height: 14),
+                      AppTextField(
+                        key: const ValueKey('declaration-farm-area'),
+                        label: 'Total farm area (ha)',
+                        controller: _farmArea,
+                        prefixIcon: Icons.landscape_outlined,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        inputFormatters: AppTextField.decimal,
+                        helperText: '${target.fullName} has no farm on record. '
+                            'Enter the whole farm, not only this plot; soil '
+                            'type is left blank.',
+                        validator: (v) {
+                          final base =
+                              Validators.positiveNumber(v, field: 'Farm area');
+                          if (base != null) return base;
+                          final ha =
+                              double.tryParse(v!.replaceAll(',', '')) ?? 0;
+                          return ha + 1e-9 < _areaValue
+                              ? 'The farm cannot be smaller than the '
+                                  '${Fmt.area(_areaValue)} being planted'
+                              : null;
+                        },
+                      ),
+                    ],
+                  );
                 }
                 return ref.watch(committedAreaProvider(farm.id)).maybeWhen(
-                      orElse: () =>
-                          _AreaField(controller: _area, onChanged: _refresh),
-                      data: (committed) {
-                        final available = _availableArea(farm, committed);
-                        return _AreaField(
-                          controller: _area,
-                          onChanged: _refresh,
-                          availableHa: available,
-                          totalHa: farm.totalAreaHa,
-                        );
-                      },
+                      orElse: areaField,
+                      data: (committed) => areaField(
+                        availableHa: _availableArea(farm, committed),
+                        totalHa: farm.totalAreaHa,
+                      ),
                     );
               },
             ),
@@ -593,24 +821,56 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
   void _refresh() => setState(() {});
 }
 
-/// Area input that knows how much land is left to plant.
+/// "0.07 ha (700 m²)" — hectares as entered, with the square metres a
+/// smallholder plot is usually measured in.
+String _areaLabel(double ha) =>
+    '${Fmt.area(ha)} (${Fmt.integer((ha * 10000).round())} m²)';
+
+/// What an entered area means as a harvest.
+class _PlantingVolume {
+  const _PlantingVolume({
+    required this.cropName,
+    required this.plantingKg,
+    required this.otherStandingKg,
+  });
+
+  final String cropName;
+
+  /// This planting's expected yield, as it would be saved.
+  final double plantingKg;
+
+  /// The farmer's other standing plantings of the same crop.
+  final double otherStandingKg;
+
+  double get cycleKg => plantingKg + otherStandingKg;
+
+  /// At or above what one farmer is expected to harvest of a crop per cycle.
+  bool get toVerify => cycleKg >= AppConstants.singleFarmerCycleReviewKg;
+}
+
+/// Area input that knows how much land is left to plant, and says what the
+/// entered area comes to in square metres and kilograms.
 class _AreaField extends StatelessWidget {
   const _AreaField({
     required this.controller,
     required this.onChanged,
     this.availableHa,
     this.totalHa,
+    this.volume,
   });
 
   final TextEditingController controller;
   final VoidCallback onChanged;
   final double? availableHa;
   final double? totalHa;
+  final _PlantingVolume? volume;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final available = availableHa;
+    final entered = double.tryParse(controller.text.replaceAll(',', '')) ?? 0;
+    final v = volume;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -647,6 +907,37 @@ class _AreaField extends StatelessWidget {
                 'of ${Fmt.area(totalHa!)}',
                 style: theme.textTheme.labelSmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ],
+        if (v != null && entered > 0 && v.plantingKg > 0) ...[
+          const SizedBox(height: 4),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                v.toVerify ? Icons.warning_amber_rounded : Icons.scale_outlined,
+                size: 13,
+                color: v.toVerify
+                    ? AppColors.riskModerate
+                    : theme.colorScheme.onSurfaceVariant,
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  '${_areaLabel(entered)} • about ${Fmt.weightKg(v.plantingKg)} '
+                  'of ${v.cropName} expected'
+                  '${v.otherStandingKg > 0 ? ' (+ ${Fmt.weightKg(v.otherStandingKg)} already growing)' : ''}'
+                  '${v.toVerify ? '. One farmer usually harvests less than ${Fmt.weightKg(AppConstants.singleFarmerCycleReviewKg)} of a crop per cycle — check the area: 1 ha = 10,000 m².' : ''}',
+                  key: const ValueKey('declaration-area-volume'),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: v.toVerify
+                        ? AppColors.riskModerate
+                        : theme.colorScheme.onSurfaceVariant,
+                    fontWeight: v.toVerify ? FontWeight.w700 : null,
+                  ),
+                ),
               ),
             ],
           ),
@@ -967,12 +1258,22 @@ class _BagsakanCropOutlookCard extends StatelessWidget {
   const _BagsakanCropOutlookCard({
     required this.summary,
     required this.cropId,
-    required this.additionalYieldTons,
+    required this.plantingKg,
+    required this.harvestDate,
+    this.existing,
   });
 
   final BagsakanSaturationSummary summary;
   final String cropId;
-  final double additionalYieldTons;
+
+  /// This planting's expected yield as it would be saved (0 before an area
+  /// is entered).
+  final double plantingKg;
+  final DateTime harvestDate;
+
+  /// The declaration being edited. If the bagsakan already counts it, its
+  /// old figure is replaced rather than added a second time.
+  final CropDeclaration? existing;
 
   @override
   Widget build(BuildContext context) {
@@ -980,28 +1281,45 @@ class _BagsakanCropOutlookCard extends StatelessWidget {
     final cell = summary.forCrop(cropId);
     if (cell == null) return const SizedBox.shrink();
 
-    final projectedWithThis =
-        cell.expectedSupplyTons + (additionalYieldTons > 0 ? additionalYieldTons : 0);
-    final projectedIndex =
-        cell.demandTons <= 0 ? 0.0 : projectedWithThis / cell.demandTons;
+    final w = summary.window;
+    final others = [
+      for (final x in cell.contributions)
+        if (x.declaration.id != existing?.id) x,
+    ];
+    final othersKg = others.fold<double>(0, (s, x) => s + x.expectedYieldKg);
+    final otherFarmers = others.map((x) => x.farmerId).toSet().length;
+    // Only a harvest inside the window competes with the supply counted in
+    // it; a later one is outside the figure, as the engine counts it.
+    final inWindow = w.contains(harvestDate);
+    final withThisKg = othersKg + (inWindow && plantingKg > 0 ? plantingKg : 0);
+    final demandKg = cell.demandTons * 1000;
+    final rated = cell.demandRecorded && demandKg > 0;
+    final projectedIndex = rated ? withThisKg / demandKg : 0.0;
     final level = SaturationEngine.levelForIndex(projectedIndex);
+    final percent = (projectedIndex * 100).round();
 
-    final color = switch (level) {
-      SaturationLevel.low => AppColors.success,
-      SaturationLevel.moderate => AppColors.riskModerate,
-      SaturationLevel.high => AppColors.riskHigh,
-    };
+    final color = !rated
+        ? theme.colorScheme.outline
+        : switch (level) {
+            SaturationLevel.low => AppColors.success,
+            SaturationLevel.moderate => AppColors.riskModerate,
+            SaturationLevel.high => AppColors.riskHigh,
+          };
 
-    final headline = switch (level) {
-      SaturationLevel.low =>
-        'Low supply vs. demand — Good to plant (${(projectedIndex * 100).round()}% of bagsakan demand)',
-      SaturationLevel.moderate =>
-        'Near demand balance at ${summary.bagsakan.name} (${(projectedIndex * 100).round()}%)',
-      SaturationLevel.high =>
-        'Possible oversupply at ${summary.bagsakan.name} (${(projectedIndex * 100).round()}% of demand)',
-    };
+    final headline = !rated
+        ? 'No ${cell.cropName} demand is recorded at ${summary.bagsakan.name}, '
+            'so supply here cannot be rated'
+        : switch (level) {
+            SaturationLevel.low =>
+              'Low supply vs. demand — Good to plant ($percent% of bagsakan demand)',
+            SaturationLevel.moderate =>
+              'Near demand balance at ${summary.bagsakan.name} ($percent%)',
+            SaturationLevel.high =>
+              'Possible oversupply at ${summary.bagsakan.name} ($percent% of demand)',
+          };
 
     return Container(
+      key: const ValueKey('declaration-bagsakan-outlook'),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: color.withValues(alpha: 0.07),
@@ -1014,7 +1332,7 @@ class _BagsakanCropOutlookCard extends StatelessWidget {
           Row(
             children: [
               Icon(
-                level == SaturationLevel.high
+                rated && level == SaturationLevel.high
                     ? Icons.warning_amber_rounded
                     : Icons.storefront,
                 size: 18,
@@ -1042,24 +1360,46 @@ class _BagsakanCropOutlookCard extends StatelessWidget {
             runSpacing: 4,
             children: [
               Text(
-                'Expected supply: ${Fmt.tons(cell.expectedSupplyTons)} '
-                '(${cell.farmerCount} farmer${cell.farmerCount == 1 ? '' : 's'})',
+                'Already expected: ${Fmt.weightKg(othersKg)} from '
+                '$otherFarmers farmer${otherFarmers == 1 ? '' : 's'}',
                 style: theme.textTheme.labelSmall,
               ),
+              if (inWindow && plantingKg > 0)
+                Text(
+                  'With this planting: ${Fmt.weightKg(withThisKg)}',
+                  style: theme.textTheme.labelSmall
+                      ?.copyWith(fontWeight: FontWeight.w700),
+                ),
               Text(
-                'Bagsakan demand: ${Fmt.tons(cell.demandTons)}',
+                rated
+                    ? 'Bagsakan demand: ${Fmt.weightKg(demandKg)}'
+                    : 'Bagsakan demand: not recorded',
                 style: theme.textTheme.labelSmall
                     ?.copyWith(fontWeight: FontWeight.w700),
               ),
               if (cell.deliveredSupplyTons > 0)
                 Text(
-                  'Past deliveries recorded: ${Fmt.tons(cell.deliveredSupplyTons)}',
+                  'Past deliveries recorded: '
+                  '${Fmt.weightTons(cell.deliveredSupplyTons)}',
                   style: theme.textTheme.labelSmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant),
                 ),
             ],
           ),
-          if (summary.lowSupplyCrops.isNotEmpty &&
+          const SizedBox(height: 6),
+          Text(
+            inWindow
+                ? 'Harvests expected ${Fmt.dateShort(w.start)} – '
+                    '${Fmt.dateShort(w.end)}, against what the bagsakan takes '
+                    'in those ${w.days} days.'
+                : 'This harvest (${Fmt.dateShort(harvestDate)}) falls outside '
+                    '${Fmt.dateShort(w.start)} – ${Fmt.dateShort(w.end)}, so '
+                    'it is not added to the supply above.',
+            style: theme.textTheme.labelSmall
+                ?.copyWith(color: theme.colorScheme.outline),
+          ),
+          if (rated &&
+              summary.lowSupplyCrops.isNotEmpty &&
               level == SaturationLevel.high) ...[
             const SizedBox(height: 8),
             Text(

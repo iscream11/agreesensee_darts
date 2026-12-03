@@ -3,28 +3,40 @@ import 'dart:io';
 
 import 'package:agrisense/core/cache/local_cache.dart';
 import 'package:agrisense/core/config/app_config.dart';
+import 'package:agrisense/core/constants/app_constants.dart';
+import 'package:agrisense/core/logic/registry_audit.dart';
 import 'package:agrisense/core/logic/saturation_engine.dart';
 import 'package:agrisense/data/market_dataset.dart';
+import 'package:agrisense/models/bagsakan.dart';
 import 'package:agrisense/models/crop_declaration.dart';
 import 'package:agrisense/models/enums.dart';
+import 'package:agrisense/models/farm.dart';
 import 'package:agrisense/models/production_report.dart';
+import 'package:agrisense/models/profile.dart';
 import 'package:agrisense/repositories/demo_seed.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Guards the *plausibility* of the seeded municipal dataset.
+/// Guards the *plausibility* of the seeded demo data.
 ///
-/// The seed used to put 42 of 50 farmers on one crop at 1.0–1.6 ha each,
-/// harvesting the same week — 655 t of ampalaya against a municipality that
-/// absorbs ~125 t a quarter. Every crop read as catastrophically oversupplied,
-/// which is not a demo, it is noise. These assertions keep the numbers in a
-/// range a farmer or a panel would recognise as real.
+/// Two earlier seeds were wrong in different ways. One put 42 of 50 farmers
+/// on one crop at 1.0–1.6 ha each — 655 t of ampalaya against a municipality
+/// that absorbs ~125 t a quarter. The next gave single farmers 4–15 t of one
+/// vegetable per cycle from 0.3–1.2 ha plots, so a bagsakan chip read "5.67 t
+/// (1 farmer)". A smallholder's vegetable plot is a few hundred square metres
+/// and gives a few hundred kilograms a cycle; these assertions keep the
+/// figures where a farmer, a technician or a panel would recognise them.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late List<CropDeclaration> declarations;
   late List<ProductionReport> reports;
+  late List<Profile> profiles;
+  late List<Farm> farms;
+  late List<Bagsakan> bagsakans;
   late MarketDataset market;
+
+  const threshold = AppConstants.singleFarmerCycleReviewKg;
 
   setUpAll(() async {
     AppConfig.hydrateFromEnv(url: '', anonKey: '');
@@ -41,6 +53,9 @@ void main() {
         .readList('production_reports')
         .map(ProductionReport.fromMap)
         .toList();
+    profiles = cache.readList('profiles').map(Profile.fromMap).toList();
+    farms = cache.readList('farms').map(Farm.fromMap).toList();
+    bagsakans = cache.readList('bagsakans').map(Bagsakan.fromMap).toList();
 
     List<dynamic> asset(String name) =>
         jsonDecode(File('assets/data/$name.json').readAsStringSync()) as List;
@@ -52,68 +67,239 @@ void main() {
     );
   });
 
-  /// Saturation over the standard window, using the seasonal baseline demand.
-  List<SaturationResult> saturation() {
-    final window = SaturationWindow.next(SaturationEngine.defaultWindowDays);
+  List<Profile> farmers() =>
+      profiles.where((p) => p.role == UserRole.farmer).toList();
+  Map<String, Profile> farmersById() => {for (final f in farmers()) f.id: f};
+  Map<String, Farm> farmsById() => {for (final f in farms) f.id: f};
+  Map<String, CropDeclaration> declsById() =>
+      {for (final d in declarations) d.id: d};
+
+  SaturationWindow window() =>
+      SaturationWindow.next(SaturationEngine.defaultWindowDays);
+
+  List<BagsakanSaturationSummary> bagsakanSummaries() =>
+      SaturationEngine.forBagsakans(
+        bagsakans: bagsakans,
+        declarations: declarations,
+        reports: reports,
+        profilesById: farmersById(),
+        window: window(),
+      );
+
+  /// Municipal saturation over the standard window, against the seasonal
+  /// baseline demand.
+  List<SaturationResult> municipalSaturation() {
+    final w = window();
     return SaturationEngine.forAllCrops(
       declarations,
-      window: window,
+      window: w,
       demandOverrides: {
         for (final entry in market.calibrations.entries)
           entry.key: DemandFigure(
-            tons: entry.value.demandBetween(window.start, window.end),
+            tons: entry.value.demandBetween(w.start, w.end),
             source: DemandSource.baseline,
           ),
       },
     );
   }
 
-  test('the municipality is a plausible size', () {
-    final farmers = declarations.map((d) => d.farmerId).toSet();
-    final area = declarations
+  test('the association is a plausible size', () {
+    final growers = declarations.map((d) => d.farmerId).toSet();
+    expect(growers.length, inInclusiveRange(40, 60),
+        reason: 'an association of roughly 50 members');
+
+    for (final f in farms) {
+      expect(f.totalAreaHa, inInclusiveRange(0.5, 2.0),
+          reason: 'farm ${f.id} of ${f.totalAreaHa} ha is not a smallholding');
+    }
+
+    final activeArea = declarations
         .where((d) => d.status.isActive)
         .fold<double>(0, (s, d) => s + d.areaHa);
-
-    expect(farmers.length, inInclusiveRange(40, 60),
-        reason: 'an association of roughly 50 members');
-    expect(area, inInclusiveRange(20, 45),
-        reason: 'roughly 30 ha planted across the association');
+    expect(activeArea, inInclusiveRange(1.5, 5),
+        reason: 'one vegetable plot per member, a few hundred m² each');
   });
 
-  test('plot sizes are smallholder-scale', () {
+  test('every planting is a smallholder vegetable plot on its own farm', () {
+    final farmById = farmsById();
+    final standingByFarm = <String, double>{};
     for (final d in declarations) {
-      expect(d.areaHa, inInclusiveRange(0.2, 1.5),
-          reason: '${d.cropId} plot of ${d.areaHa} ha is not a smallholder plot');
+      expect(d.areaHa, inInclusiveRange(0.02, 0.15),
+          reason: '${d.id}: a ${d.cropId} plot of ${d.areaHa} ha '
+              '(${(d.areaHa * 10000).round()} m²) is not a smallholder plot');
+      final farm = farmById[d.farmId];
+      expect(farm, isNotNull, reason: '${d.id} names farm ${d.farmId}');
+      expect(farm!.ownerId, d.farmerId);
+      expect(d.areaHa, lessThanOrEqualTo(farm.totalAreaHa));
+      if (d.status.isActive) {
+        standingByFarm[d.farmId] = (standingByFarm[d.farmId] ?? 0) + d.areaHa;
+      }
     }
-    final mean = declarations.fold<double>(0, (s, d) => s + d.areaHa) /
-        declarations.length;
-    expect(mean, lessThan(0.9), reason: 'mean plot should stay under a hectare');
+    for (final e in standingByFarm.entries) {
+      expect(e.value, lessThanOrEqualTo(farmById[e.key]!.totalAreaHa),
+          reason: 'standing plots on ${e.key} exceed the farm');
+    }
   });
 
-  test('no crop is absurdly oversupplied', () {
-    for (final r in saturation()) {
-      expect(r.index, lessThan(3.0),
-          reason: '${r.cropId} at ${r.index.toStringAsFixed(2)}x demand is not '
-              'a believable figure — check supply and demand cover the same '
-              'window');
+  test('no farmer expects or harvests a tonne of one crop in one cycle', () {
+    for (final d in declarations) {
+      expect(d.expectedYieldKg, lessThan(threshold),
+          reason: '${d.id}: ${d.expectedYieldKg} kg of ${d.cropId} from '
+              '${d.areaHa} ha');
+    }
+    // Two standing plantings of the same crop are one cycle's supply too.
+    final standing = <(String, String), double>{};
+    for (final d in declarations.where((d) => d.status.isActive)) {
+      final key = (d.farmerId, d.cropId);
+      standing[key] = (standing[key] ?? 0) + d.expectedYieldKg;
+    }
+    for (final e in standing.entries) {
+      expect(e.value, lessThan(threshold),
+          reason: '${e.key.$1} expects ${e.value} kg of ${e.key.$2}');
+    }
+    for (final r in reports) {
+      expect(r.actualYieldKg, lessThan(threshold),
+          reason: '${r.id} records ${r.actualYieldKg} kg from one farmer');
     }
   });
 
-  test('the oversupply scenario is demonstrable without swamping everything',
+  test('expected yield is plot area × the crop dataset mean yield', () {
+    // The same derivation the declaration form uses, so a seeded planting
+    // reads exactly like one a farmer or technician would enter.
+    for (final d in declarations) {
+      final mean = market.calibrations[d.cropId]!.meanYieldKgPerHa;
+      expect(d.expectedYieldKg, (d.areaHa * mean).roundToDouble(),
+          reason: '${d.id}: ${d.areaHa} ha × ${mean.round()} kg/ha');
+    }
+    // A recorded harvest lands near what its plot was expected to give.
+    final byId = declsById();
+    for (final r in reports) {
+      final d = byId[r.declarationId]!;
+      expect(r.actualYieldKg / d.expectedYieldKg, inInclusiveRange(0.85, 1.05),
+          reason: '${r.id}: ${r.actualYieldKg} kg against '
+              '${d.expectedYieldKg} kg expected');
+      expect(r.lossKg, lessThan(r.actualYieldKg * 0.1));
+    }
+  });
+
+  test('the MAO record checks have nothing to correct in the demo', () {
+    final audit = RegistryAudit.summarize(
+      farmers: farmers(),
+      staff: profiles
+          .where((p) => const {UserRole.technician, UserRole.mao, UserRole.baw}
+              .contains(p.role))
+          .toList(),
+      farms: farms,
+      declarations: declarations,
+      reports: reports,
+      bagsakans: bagsakans,
+      yieldCeilingKgPerHa: {
+        for (final e in market.calibrations.entries)
+          e.key: e.value.maxYieldKgPerHa,
+      },
+    );
+    final findings =
+        audit.issues.where((i) => i.severity != IssueSeverity.info).toList();
+    expect(findings, isEmpty,
+        reason: findings.map((i) => '${i.kind.name}: ${i.message}').join('\n'));
+  });
+
+  test('one bagsakan oversupply is the teaching example, from many growers',
       () {
-    final results = saturation();
-    final high =
-        results.where((r) => r.level == SaturationLevel.high).toList();
-    final low = results.where((r) => r.level == SaturationLevel.low).toList();
-
-    // Exactly one crop should be the teaching example.
+    final summaries = bagsakanSummaries();
+    final high = [
+      for (final s in summaries)
+        for (final c in s.oversuppliedCrops) c,
+    ];
     expect(high, hasLength(1),
-        reason: 'one crop should read High, not none and not all of them');
-    expect(high.single.cropId, 'ampalaya');
+        reason: 'one bagsakan × crop should read High, not none or many');
+    final glut = high.single;
+    expect(glut.bagsakanId, DemoSeed.bagsakanTubunganId);
+    expect(glut.cropId, 'ampalaya');
+    // An oversupply is many small growers landing together — not one farmer
+    // with an impossible harvest.
+    expect(glut.farmerCount, greaterThanOrEqualTo(5));
+    for (final c in glut.contributions) {
+      expect(c.expectedYieldKg, lessThan(threshold));
+    }
 
-    // And most crops should still have headroom.
-    expect(low.length, greaterThanOrEqualTo(4),
-        reason: 'most crops should have room in the market');
+    final moderate = [
+      for (final s in summaries)
+        for (final c in s.moderateCrops) c,
+    ];
+    expect(moderate, isNotEmpty,
+        reason: 'a near-balance crop shows the middle band');
+    final low = [
+      for (final s in summaries)
+        for (final c in s.lowSupplyCrops) c,
+    ];
+    expect(low.length, greaterThan(high.length + moderate.length),
+        reason: 'most bagsakan × crop pairs should still have room');
+  });
+
+  test('every bagsakan figure is the sum of the plantings listed under it', () {
+    final w = window();
+    final countedIds = <String>[];
+    for (final s in bagsakanSummaries()) {
+      for (final c in s.byCrop) {
+        final kg =
+            c.contributions.fold<double>(0, (a, x) => a + x.expectedYieldKg);
+        expect(c.expectedSupplyTons, closeTo(kg / 1000, 1e-9));
+        final delivered = c.deliveries
+            .fold<double>(0, (a, x) => a + x.report.actualYieldKg);
+        expect(c.deliveredSupplyTons, closeTo(delivered / 1000, 1e-9));
+        expect(c.farmerCount,
+            c.contributions.map((x) => x.farmerId).toSet().length);
+        for (final x in c.contributions) {
+          expect(x.declaration.cropId, c.cropId);
+          expect(w.contains(x.declaration.expectedHarvestDate), isTrue);
+          countedIds.add(x.declaration.id);
+        }
+      }
+    }
+    // Every standing planting harvesting in the window is counted at exactly
+    // one bagsakan, and none is left unplaced.
+    final inWindow = declarations
+        .where((d) => d.status.isActive && w.contains(d.expectedHarvestDate))
+        .map((d) => d.id)
+        .toList();
+    expect(countedIds.toSet().length, countedIds.length,
+        reason: 'a planting must not be counted twice');
+    expect(countedIds.toSet(), inWindow.toSet());
+    expect(
+      SaturationEngine.unroutedSupply(
+        bagsakans: bagsakans,
+        declarations: declarations,
+        reports: reports,
+        profilesById: farmersById(),
+        window: w,
+      ),
+      isEmpty,
+    );
+  });
+
+  test('past deliveries went where each farmer usually delivers', () {
+    final byFarmer = farmersById();
+    for (final r in reports.where((r) => r.soldToChannel == SalesChannel.bagsakan)) {
+      final farmer = byFarmer[r.farmerId];
+      expect(farmer, isNotNull, reason: '${r.id} names ${r.farmerId}');
+      expect(r.bagsakanId, isNotNull);
+      expect(r.bagsakanId, farmer!.defaultBagsakanId,
+          reason: 'the delivery record and the interview should agree');
+      final bagsakan = bagsakans.firstWhere((b) => b.id == r.bagsakanId);
+      expect(r.buyerName, bagsakan.name);
+    }
+  });
+
+  test('municipality-wide, the association leaves room in every crop', () {
+    // 49 smallholders at a few hundred kilograms each cannot glut a
+    // municipality's demand baseline; the oversupply lives at the trading
+    // post (see above). Harvest-week congestion is counted in farmers.
+    for (final r in municipalSaturation()) {
+      expect(r.level, isNot(SaturationLevel.high),
+          reason: '${r.cropId}: ${r.expectedSupplyTons} t against '
+              '${r.demandTons} t');
+    }
   });
 
   test('supply is spread across crops, not piled on one', () {

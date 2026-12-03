@@ -26,6 +26,15 @@ class SaturationWindow {
 
   int get days => end.difference(start).inDays;
 
+  /// Start of the "past cycle": the same number of days immediately before
+  /// [start]. Recorded deliveries are compared over this span so they read
+  /// like for like with the forward outlook.
+  DateTime get pastCycleStart => start.subtract(Duration(days: days));
+
+  /// Whether [d] falls in the past cycle (`[pastCycleStart, start)`).
+  bool inPastCycle(DateTime d) =>
+      !d.isBefore(pastCycleStart) && d.isBefore(start);
+
   bool contains(DateTime d) {
     final day = DateTime(d.year, d.month, d.day);
     return !day.isBefore(start) && !day.isAfter(end);
@@ -354,8 +363,13 @@ class SaturationEngine {
       for (final b in bagsakans) b.name.toLowerCase().trim(): b.id,
     };
 
+    // Only a harvest recorded as sold to a bagsakan is a delivery to one; a
+    // sale to a trader or the cooperative says nothing about where the farmer
+    // drops off produce.
     final farmerReports = reports
-        .where((r) => r.farmerId == farmerId)
+        .where((r) =>
+            r.farmerId == farmerId &&
+            r.soldToChannel == SalesChannel.bagsakan)
         .toList()
       ..sort((a, b) => b.harvestedOn.compareTo(a.harvestedOn));
     for (final r in farmerReports) {
@@ -389,9 +403,21 @@ class SaturationEngine {
     return null;
   }
 
-  /// Computes per-bagsakan expected supply (from standing declarations +
-  /// historical drop-off preference), recorded actual deliveries, and demand
-  /// capacity across all crops.
+  /// Per-bagsakan supply vs. demand for every crop, with the records behind
+  /// each figure:
+  ///
+  /// * **Expected supply** — active declarations harvesting inside [window],
+  ///   placed at the bagsakan named on the declaration or, failing that, the
+  ///   farmer's expected bagsakan ([expectedBagsakanForFarmer]). A planting
+  ///   no record places is counted at no bagsakan (see [unroutedSupply]).
+  /// * **Delivered** — harvests recorded as sold to the bagsakan during the
+  ///   past cycle (the same number of days immediately before [window]).
+  /// * **Demand** — what technicians recorded for the bagsakan per 90 days,
+  ///   scaled to [window].
+  ///
+  /// Every total is summed from the [BagsakanCropSupply.contributions] and
+  /// [BagsakanCropSupply.deliveries] it carries, so a drill-down listing
+  /// those records always adds up to the figure shown above it.
   static List<BagsakanSaturationSummary> forBagsakans({
     required List<Bagsakan> bagsakans,
     required List<CropDeclaration> declarations,
@@ -401,123 +427,287 @@ class SaturationEngine {
   }) {
     if (bagsakans.isEmpty) return const [];
     final w = window ?? SaturationWindow.next(defaultWindowDays);
-    final validIds = {for (final b in bagsakans) b.id};
-    final byLowerName = {
-      for (final b in bagsakans) b.name.toLowerCase().trim(): b.id,
-    };
+    final router = _BagsakanRouter(
+      bagsakans: bagsakans,
+      declarations: declarations,
+      reports: reports,
+      profilesById: profilesById,
+    );
 
-    // Map declarationId -> cropId for attributing post-harvest production reports.
-    final declById = {for (final d in declarations) d.id: d};
+    // bagsakan id → crop id → records.
+    final counted = <String, Map<String, List<BagsakanSupplyContribution>>>{};
+    final later = <String, Map<String, List<BagsakanSupplyContribution>>>{};
+    final delivered = <String, Map<String, List<BagsakanDelivery>>>{};
 
-    // Cache expected bagsakan per farmer so active declarations without an
-    // explicit bagsakanId still project onto the bagsakan where that farmer
-    // normally drops off produce.
-    final inferredBagsakanByFarmer = <String, String?>{};
-    String? resolveForDeclaration(CropDeclaration d) {
-      if (d.bagsakanId != null && validIds.contains(d.bagsakanId)) {
-        return d.bagsakanId;
-      }
-      return inferredBagsakanByFarmer.putIfAbsent(
-        d.farmerId,
-        () => expectedBagsakanIdForFarmer(
-          farmerId: d.farmerId,
-          bagsakans: bagsakans,
-          reports: reports,
-          declarations: declarations,
-          profile: profilesById[d.farmerId],
-        ),
-      );
-    }
-
-    String? resolveForReport(ProductionReport r) {
-      if (r.bagsakanId != null && validIds.contains(r.bagsakanId)) {
-        return r.bagsakanId;
-      }
-      final buyer = r.buyerName?.toLowerCase().trim();
-      if (buyer != null && byLowerName.containsKey(buyer)) {
-        return byLowerName[buyer];
-      }
-      final decl = declById[r.declarationId];
-      if (decl?.bagsakanId != null && validIds.contains(decl!.bagsakanId)) {
-        return decl.bagsakanId;
-      }
-      // A sale "to a bagsakan" that names no registered bagsakan cannot be
-      // placed; it is left out rather than credited to an arbitrary one.
-      return null;
-    }
-
-    // "Past cycle" = the same length of time immediately before the window,
-    // so delivered volume is compared like for like with the forward outlook.
-    final pastStart = w.start.subtract(Duration(days: w.days));
-    bool inPastCycle(DateTime d) =>
-        !d.isBefore(pastStart) && d.isBefore(w.start);
-
-    // Group active declarations inside window by (bagsakanId, cropId).
-    final expectedTons = <String, Map<String, double>>{};
-    final farmersPerBagsakanCrop = <String, Map<String, Set<String>>>{};
     for (final d in declarations) {
-      if (!d.status.isActive || !w.contains(d.expectedHarvestDate)) continue;
-      final bId = resolveForDeclaration(d);
-      if (bId == null) continue;
-      expectedTons.putIfAbsent(bId, () => {});
-      expectedTons[bId]![d.cropId] =
-          (expectedTons[bId]![d.cropId] ?? 0) + d.expectedYieldTons;
-      farmersPerBagsakanCrop
-          .putIfAbsent(bId, () => {})
-          .putIfAbsent(d.cropId, () => {})
-          .add(d.farmerId);
+      if (!d.status.isActive) continue;
+      final route = router.route(d);
+      if (route == null) continue;
+      (w.contains(d.expectedHarvestDate) ? counted : later)
+          .putIfAbsent(route.bagsakanId, () => {})
+          .putIfAbsent(d.cropId, () => [])
+          .add(BagsakanSupplyContribution(
+            declaration: d,
+            routing: route.routing,
+            routingSince: route.since,
+          ));
     }
 
-    // Group actual delivered harvest reports by (bagsakanId, cropId).
-    final deliveredTons = <String, Map<String, double>>{};
-    final deliveryCount = <String, int>{};
     for (final r in reports) {
-      if (!inPastCycle(r.harvestedOn)) continue;
-      final bId = resolveForReport(r);
-      if (bId == null) continue;
+      if (!w.inPastCycle(r.harvestedOn)) continue;
+      final place = router.attribute(r);
+      if (place == null) continue;
       // The crop comes from the report's declaration; a report whose
       // declaration is missing cannot be attributed to a crop, so it is
-      // skipped rather than counted as the first crop in the catalog.
-      final cropId = declById[r.declarationId]?.cropId;
-      if (cropId == null) continue;
-      deliveredTons.putIfAbsent(bId, () => {});
-      deliveredTons[bId]![cropId] =
-          (deliveredTons[bId]![cropId] ?? 0) + r.actualYieldTons;
-      deliveryCount[bId] = (deliveryCount[bId] ?? 0) + 1;
+      // left out rather than counted as the first crop in the catalog.
+      final decl = router.declById[r.declarationId];
+      if (decl == null) continue;
+      delivered
+          .putIfAbsent(place.bagsakanId, () => {})
+          .putIfAbsent(decl.cropId, () => [])
+          .add(BagsakanDelivery(
+            report: r,
+            declaration: decl,
+            attribution: place.attribution,
+          ));
     }
 
     final summaries = <BagsakanSaturationSummary>[];
     for (final b in bagsakans) {
+      // Every catalog crop, plus any other crop a record here names — a
+      // planting is never dropped for being outside the catalog.
+      final cropIds = <String>{
+        ...CropCatalog.crops.map((c) => c.id),
+        ...?counted[b.id]?.keys,
+        ...?delivered[b.id]?.keys,
+        ...?later[b.id]?.keys,
+      };
       final byCrop = <BagsakanCropSupply>[];
-      for (final crop in CropCatalog.crops) {
-        final exp = expectedTons[b.id]?[crop.id] ?? 0.0;
-        final deliv = deliveredTons[b.id]?[crop.id] ?? 0.0;
+      for (final cropId in cropIds) {
+        final contributions = [...?counted[b.id]?[cropId]]
+          ..sort(BagsakanSupplyContribution.byHarvestDate);
+        final outside = [...?later[b.id]?[cropId]]
+          ..sort(BagsakanSupplyContribution.byHarvestDate);
+        final deliveries = [...?delivered[b.id]?[cropId]]
+          ..sort((x, y) => y.report.harvestedOn.compareTo(x.report.harvestedOn));
+
+        final expectedKg =
+            contributions.fold<double>(0, (s, c) => s + c.expectedYieldKg);
+        final deliveredKg =
+            deliveries.fold<double>(0, (s, d) => s + d.report.actualYieldKg);
         // Bagsakan demand is recorded per 90-day cycle; scale to the window.
-        final dem = b.demandForCropTons(crop.id) * (w.days / 90.0);
+        final dem = b.demandForCropTons(cropId) * (w.days / 90.0);
+        final exp = expectedKg / 1000.0;
         final idx = dem <= 0 ? 0.0 : exp / dem;
-        final fCount = farmersPerBagsakanCrop[b.id]?[crop.id]?.length ?? 0;
         byCrop.add(BagsakanCropSupply(
           bagsakanId: b.id,
-          cropId: crop.id,
+          cropId: cropId,
           expectedSupplyTons: exp,
-          deliveredSupplyTons: deliv,
+          deliveredSupplyTons: deliveredKg / 1000.0,
           demandTons: dem,
           index: idx,
           level: levelForIndex(idx),
-          farmerCount: fCount,
-          demandRecorded: b.hasRecordedDemandFor(crop.id),
+          farmerCount: contributions.map((c) => c.farmerId).toSet().length,
+          demandRecorded: b.hasRecordedDemandFor(cropId),
+          contributions: List.unmodifiable(contributions),
+          deliveries: List.unmodifiable(deliveries),
+          outsideWindow: List.unmodifiable(outside),
         ));
       }
       byCrop.sort((a, b) => b.index.compareTo(a.index));
       summaries.add(BagsakanSaturationSummary(
         bagsakan: b,
         byCrop: byCrop,
-        recordedDeliveryCount: deliveryCount[b.id] ?? 0,
+        recordedDeliveryCount:
+            byCrop.fold<int>(0, (s, c) => s + c.deliveries.length),
         window: w,
       ));
     }
     return summaries;
   }
+
+  /// Active declarations harvesting inside [window] that no record places at
+  /// a registered bagsakan. Their supply is real but counted at none, so a
+  /// screen that totals the bagsakans can say how much it leaves out.
+  static List<CropDeclaration> unroutedSupply({
+    required List<Bagsakan> bagsakans,
+    required List<CropDeclaration> declarations,
+    required List<ProductionReport> reports,
+    Map<String, Profile> profilesById = const {},
+    SaturationWindow? window,
+  }) {
+    final w = window ?? SaturationWindow.next(defaultWindowDays);
+    final router = _BagsakanRouter(
+      bagsakans: bagsakans,
+      declarations: declarations,
+      reports: reports,
+      profilesById: profilesById,
+    );
+    return [
+      for (final d in declarations)
+        if (d.status.isActive &&
+            w.contains(d.expectedHarvestDate) &&
+            router.route(d) == null)
+          d,
+    ]..sort(BagsakanSupplyContribution.compareDeclarations);
+  }
+}
+
+/// Places plantings and harvests at registered bagsakans — the one set of
+/// rules behind [SaturationEngine.forBagsakans] and
+/// [SaturationEngine.unroutedSupply], so the two can never disagree.
+class _BagsakanRouter {
+  _BagsakanRouter({
+    required this.bagsakans,
+    required this.declarations,
+    required this.reports,
+    required this.profilesById,
+  })  : _validIds = {for (final b in bagsakans) b.id},
+        _byLowerName = {
+          for (final b in bagsakans) b.name.toLowerCase().trim(): b.id,
+        },
+        declById = {for (final d in declarations) d.id: d};
+
+  final List<Bagsakan> bagsakans;
+  final List<CropDeclaration> declarations;
+  final List<ProductionReport> reports;
+  final Map<String, Profile> profilesById;
+  final Map<String, CropDeclaration> declById;
+  final Set<String> _validIds;
+  final Map<String, String> _byLowerName;
+
+  /// Expected bagsakan per farmer, computed once per farmer.
+  final Map<String, ExpectedBagsakan?> _expectedByFarmer = {};
+
+  /// Where [d]'s harvest is expected to be dropped off: the bagsakan named on
+  /// the declaration, else the farmer's expected bagsakan. Null when no
+  /// record places it — never a default bagsakan.
+  ({String bagsakanId, SupplyRouting routing, DateTime? since})? route(
+      CropDeclaration d) {
+    if (d.bagsakanId != null && _validIds.contains(d.bagsakanId)) {
+      return (
+        bagsakanId: d.bagsakanId!,
+        routing: SupplyRouting.declaration,
+        since: null,
+      );
+    }
+    final expected = _expectedByFarmer.putIfAbsent(
+      d.farmerId,
+      () => SaturationEngine.expectedBagsakanForFarmer(
+        farmerId: d.farmerId,
+        bagsakans: bagsakans,
+        reports: reports,
+        declarations: declarations,
+        profile: profilesById[d.farmerId],
+      ),
+    );
+    if (expected == null) return null;
+    return (
+      bagsakanId: expected.bagsakanId,
+      routing: SupplyRouting.fromBasis(expected.basis),
+      since: expected.since,
+    );
+  }
+
+  /// Which bagsakan [r] was delivered to. Only a harvest recorded as sold to
+  /// a bagsakan is a delivery; one that names no registered bagsakan cannot
+  /// be placed and is left out rather than credited to an arbitrary one.
+  ({String bagsakanId, DeliveryAttribution attribution})? attribute(
+      ProductionReport r) {
+    if (r.soldToChannel != SalesChannel.bagsakan) return null;
+    if (r.bagsakanId != null && _validIds.contains(r.bagsakanId)) {
+      return (
+        bagsakanId: r.bagsakanId!,
+        attribution: DeliveryAttribution.report,
+      );
+    }
+    final buyer = r.buyerName?.toLowerCase().trim();
+    final byName = buyer == null ? null : _byLowerName[buyer];
+    if (byName != null) {
+      return (bagsakanId: byName, attribution: DeliveryAttribution.buyerName);
+    }
+    final decl = declById[r.declarationId];
+    if (decl?.bagsakanId != null && _validIds.contains(decl!.bagsakanId)) {
+      return (
+        bagsakanId: decl.bagsakanId!,
+        attribution: DeliveryAttribution.declaration,
+      );
+    }
+    return null;
+  }
+}
+
+/// How a planting's expected harvest was placed at a bagsakan, in the order
+/// [SaturationEngine.forBagsakans] tries them.
+enum SupplyRouting {
+  declaration('Bagsakan named on this declaration'),
+  lastDelivery('Farmer\'s last recorded bagsakan delivery'),
+  interview('Usual bagsakan recorded by the technician'),
+  latestDeclaration('Bagsakan named on the farmer\'s latest declaration');
+
+  const SupplyRouting(this.label);
+  final String label;
+
+  static SupplyRouting fromBasis(ExpectedBagsakanBasis basis) =>
+      switch (basis) {
+        ExpectedBagsakanBasis.lastDelivery => SupplyRouting.lastDelivery,
+        ExpectedBagsakanBasis.interview => SupplyRouting.interview,
+        ExpectedBagsakanBasis.declaration => SupplyRouting.latestDeclaration,
+      };
+}
+
+/// How a recorded harvest was attributed to a bagsakan.
+enum DeliveryAttribution {
+  report('Bagsakan recorded on the harvest report'),
+  buyerName('Buyer named on the report is this bagsakan'),
+  declaration('Bagsakan named on the planting');
+
+  const DeliveryAttribution(this.label);
+  final String label;
+}
+
+/// One planting counted in (or bound for) a bagsakan's supply.
+class BagsakanSupplyContribution {
+  const BagsakanSupplyContribution({
+    required this.declaration,
+    required this.routing,
+    this.routingSince,
+  });
+
+  final CropDeclaration declaration;
+
+  /// Why this planting is counted at this bagsakan.
+  final SupplyRouting routing;
+
+  /// Date of the record the routing was inferred from, when there is one.
+  final DateTime? routingSince;
+
+  String get farmerId => declaration.farmerId;
+  double get expectedYieldKg => declaration.expectedYieldKg;
+
+  static int byHarvestDate(
+          BagsakanSupplyContribution a, BagsakanSupplyContribution b) =>
+      compareDeclarations(a.declaration, b.declaration);
+
+  static int compareDeclarations(CropDeclaration a, CropDeclaration b) {
+    final byDate = a.expectedHarvestDate.compareTo(b.expectedHarvestDate);
+    return byDate != 0 ? byDate : a.id.compareTo(b.id);
+  }
+}
+
+/// One recorded harvest counted in a bagsakan's past-cycle deliveries.
+class BagsakanDelivery {
+  const BagsakanDelivery({
+    required this.report,
+    required this.declaration,
+    required this.attribution,
+  });
+
+  final ProductionReport report;
+
+  /// The planting the harvest came from (it carries the crop).
+  final CropDeclaration declaration;
+  final DeliveryAttribution attribution;
 }
 
 /// Supply vs. demand for one crop at a specific [Bagsakan].
@@ -532,17 +722,33 @@ class BagsakanCropSupply {
     required this.level,
     required this.farmerCount,
     this.demandRecorded = true,
+    this.contributions = const [],
+    this.deliveries = const [],
+    this.outsideWindow = const [],
   });
 
   final String bagsakanId;
   final String cropId;
 
-  /// Standing crop volume expected to be dropped off here in the next window.
+  /// Standing crop volume expected to be dropped off here in the next window
+  /// — the sum of [contributions].
   final double expectedSupplyTons;
 
   /// Harvest volume recorded as delivered (`gn bagsak`) here during the past
-  /// cycle — the same number of days immediately before the window.
+  /// cycle — the same number of days immediately before the window. The sum
+  /// of [deliveries].
   final double deliveredSupplyTons;
+
+  /// The plantings summed into [expectedSupplyTons], one per declaration,
+  /// each with how it was placed at this bagsakan.
+  final List<BagsakanSupplyContribution> contributions;
+
+  /// The harvests summed into [deliveredSupplyTons].
+  final List<BagsakanDelivery> deliveries;
+
+  /// Active plantings bound for this bagsakan whose expected harvest falls
+  /// outside the window — real, but not part of [expectedSupplyTons].
+  final List<BagsakanSupplyContribution> outsideWindow;
 
   /// False when no technician recorded this bagsakan's demand for the crop.
   /// [demandTons] is then 0 and [index] / [level] carry no meaning: the
@@ -559,6 +765,8 @@ class BagsakanCropSupply {
 
   /// Risk band. Only meaningful when [demandRecorded].
   final SaturationLevel level;
+
+  /// Distinct farmers among [contributions].
   final int farmerCount;
 
   String get cropName => CropCatalog.nameFor(cropId);
@@ -595,6 +803,15 @@ class BagsakanSaturationSummary {
   double get totalDemandTons =>
       byCrop.fold<double>(0, (s, c) => s + c.demandTons);
 
+  /// Distinct farmers expected to deliver here in the window, across crops.
+  int get farmerCount => {
+        for (final c in byCrop)
+          for (final x in c.contributions) x.farmerId,
+      }.length;
+
+  /// Start of the past cycle [totalDeliveredTons] covers.
+  DateTime get pastCycleStart => window.pastCycleStart;
+
   /// Expected supply of crops whose demand *is* recorded — the only supply
   /// the overall index can honestly be compared against.
   double get comparableSupplyTons => byCrop
@@ -619,6 +836,11 @@ class BagsakanSaturationSummary {
   /// says anyone at this bagsakan will buy it.
   List<BagsakanCropSupply> get lowSupplyCrops => byCrop
       .where((c) => c.demandRecorded && c.level == SaturationLevel.low)
+      .toList();
+
+  /// Crops near balance with recorded demand — neither open nor oversupplied.
+  List<BagsakanCropSupply> get moderateCrops => byCrop
+      .where((c) => c.demandRecorded && c.level == SaturationLevel.moderate)
       .toList();
 
   /// Crops at risk of oversupply at this bagsakan.

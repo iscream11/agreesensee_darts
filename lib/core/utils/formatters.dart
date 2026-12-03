@@ -40,6 +40,10 @@ class Fmt {
 
   static String tons(num tons) => '${_decimal.format(tons)} t';
 
+  /// A tonnage written the way a farmer reads it: kilograms below a tonne
+  /// ("840 kg"), tonnes from there up ("6.48 t").
+  static String weightTons(num tons) => weightKg(tons * 1000);
+
   static String monthYear(DateTime value) => _monthYear.format(value);
 
   static String monthShort(DateTime value) => _monthShort.format(value);

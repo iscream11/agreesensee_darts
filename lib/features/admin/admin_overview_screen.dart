@@ -9,7 +9,9 @@ import '../../core/widgets/status_chip.dart';
 import '../../models/enums.dart';
 import '../../providers/auth_controller.dart';
 import '../../providers/data_providers.dart';
+import '../shared/bagsakan_supply_widgets.dart';
 import '../shared/registry_widgets.dart';
+import 'admin_farmer_detail_screen.dart';
 
 /// MAO overview: registry totals, verification and planting status
 /// breakdowns, the per-barangay rollup, and integrity findings — all from
@@ -24,6 +26,7 @@ class AdminOverviewScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = ref.watch(currentProfileProvider);
     final summaryAsync = ref.watch(registrySummaryProvider);
+    final supplyAsync = ref.watch(bagsakanSaturationProvider);
     final wide = MediaQuery.sizeOf(context).width >= 840;
 
     return Scaffold(
@@ -52,6 +55,22 @@ class AdminOverviewScreen extends ConsumerWidget {
               RegistryMetricGrid(summary: s, columns: wide ? 4 : 2),
               const SizedBox(height: 16),
               _Breakdowns(summary: s, wide: wide),
+              const SizedBox(height: 16),
+              // Identical to the Technician dashboard's card (same widget,
+              // same provider); every bagsakan and crop opens the farmers,
+              // plantings and deliveries its figures are summed from.
+              AsyncValueView(
+                value: supplyAsync,
+                onRetry: () => invalidateRegistry(ref),
+                data: (summaries) => BagsakanSupplyAdvisoryCard(
+                  summaries: summaries,
+                  onOpenFarmer: (context, farmer) => Navigator.of(context)
+                      .push(MaterialPageRoute<void>(
+                    builder: (_) =>
+                        AdminFarmerDetailScreen(farmerId: farmer.id),
+                  )),
+                ),
+              ),
               const SizedBox(height: 16),
               _BarangayTable(rows: s.byBarangay),
               const SizedBox(height: 16),

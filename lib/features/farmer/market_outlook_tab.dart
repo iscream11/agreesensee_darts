@@ -226,7 +226,7 @@ class _BagsakanOutlookCard extends StatelessWidget {
               Expanded(
                 child: MetricTile(
                   label: 'Expected supply',
-                  value: Fmt.tons(summary.totalExpectedSupplyTons),
+                  value: Fmt.weightTons(summary.totalExpectedSupplyTons),
                   icon: Icons.agriculture,
                   color: AppColors.primary,
                   caption: 'from standing crops',
@@ -236,10 +236,10 @@ class _BagsakanOutlookCard extends StatelessWidget {
               Expanded(
                 child: MetricTile(
                   label: 'Bagsakan demand',
-                  value: Fmt.tons(summary.totalDemandTons),
+                  value: Fmt.weightTons(summary.totalDemandTons),
                   icon: Icons.inventory_2_outlined,
                   color: AppColors.info,
-                  caption: '${Fmt.tons(summary.totalDeliveredTons)} delivered '
+                  caption: '${Fmt.weightTons(summary.totalDeliveredTons)} delivered '
                       'in the last $days days',
                 ),
               ),
@@ -251,7 +251,7 @@ class _BagsakanOutlookCard extends StatelessWidget {
               icon: Icons.check_circle,
               color: AppColors.success,
               text: 'Room to plant: ${low.map((c) => '${c.cropName} '
-                  '(${Fmt.tons(c.remainingDemandTons)} open)').join(', ')}',
+                  '(${Fmt.weightTons(c.remainingDemandTons)} open)').join(', ')}',
             ),
           ],
           if (high.isNotEmpty) ...[
@@ -260,7 +260,7 @@ class _BagsakanOutlookCard extends StatelessWidget {
               icon: Icons.warning_amber_rounded,
               color: AppColors.riskHigh,
               text: 'Oversupply risk: ${high.map((c) => '${c.cropName} '
-                  '(${Fmt.tons(c.surplusTons)} over)').join(', ')}',
+                  '(${Fmt.weightTons(c.surplusTons)} over)').join(', ')}',
             ),
           ],
           const Divider(height: 24),
@@ -305,9 +305,9 @@ class _CropSupplyRow extends StatelessWidget {
               ),
               Text(
                 noDemand
-                    ? '${Fmt.tons(cell.expectedSupplyTons)} / demand not recorded'
-                    : '${Fmt.tons(cell.expectedSupplyTons)} / '
-                        '${Fmt.tons(cell.demandTons)}',
+                    ? '${Fmt.weightTons(cell.expectedSupplyTons)} / demand not recorded'
+                    : '${Fmt.weightTons(cell.expectedSupplyTons)} / '
+                        '${Fmt.weightTons(cell.demandTons)}',
                 style: theme.textTheme.labelMedium,
               ),
               const SizedBox(width: 8),
@@ -336,7 +336,7 @@ class _CropSupplyRow extends StatelessWidget {
                     '${cell.farmerCount} farmer${cell.farmerCount == 1 ? '' : 's'} '
                         'harvesting',
                   if (cell.deliveredSupplyTons > 0)
-                    '${Fmt.tons(cell.deliveredSupplyTons)} delivered last cycle',
+                    '${Fmt.weightTons(cell.deliveredSupplyTons)} delivered last cycle',
                 ].join(' • '),
                 style: theme.textTheme.labelSmall
                     ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
@@ -423,8 +423,8 @@ class _MunicipalRow extends StatelessWidget {
                     style: const TextStyle(fontWeight: FontWeight.w700)),
               ),
               Text(
-                '${Fmt.tons(result.expectedSupplyTons)} / '
-                '${Fmt.tons(result.demandTons)}',
+                '${Fmt.weightTons(result.expectedSupplyTons)} / '
+                '${Fmt.weightTons(result.demandTons)}',
                 style: theme.textTheme.labelMedium,
               ),
               const SizedBox(width: 8),

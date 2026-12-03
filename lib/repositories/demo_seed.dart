@@ -14,15 +14,26 @@ import '../models/planned_activity.dart';
 import '../models/production_report.dart';
 import '../models/profile.dart';
 
-/// Seeds the local cache with realistic sample data the first time the app runs
-/// in demo mode. The dataset is deliberately shaped so the analytical engines
-/// produce meaningful output:
+/// Seeds the local cache with fictional sample data the first time the app
+/// runs in demo mode. None of it is a real person, farm, trading post or
+/// market figure; it is shaped so every screen and engine has something true
+/// to its own rules to show:
 ///
-/// * Ampalaya is over-planted by 18 of 48 association members, with harvests
-///   clustering into a five-week band → a **High** Market Saturation Index and
-///   a congested harvest peak. Eggplant lands near balance and the remaining
-///   crops have headroom, so the bands are all demonstrable rather than every
-///   crop reading red.
+/// * **Smallholder volumes.** Every planting is a vegetable plot of 200–1,200
+///   m² on a 0.6–1.8 ha farm, and its expected yield is plot area × the crop
+///   dataset's mean yield per hectare (the same figure the declaration form
+///   uses), so no farmer expects a tonne of one crop in one cycle
+///   (see [AppConstants.singleFarmerCycleReviewKg]); harvests on record are
+///   the same plots' previous cycle.
+/// * **One oversupply, where it really happens.** Ten ampalaya growers
+///   deliver to the Tubungan Municipal Bagsakan and harvest within five weeks
+///   of each other: 6.48 t against the 4.5 t it takes in 90 days → **High**.
+///   Eggplant there is near balance; every other crop has room. The bagsakan
+///   demand figures are demo values for small trading posts, not surveyed.
+/// * Municipality-wide the association's supply is a small share of the
+///   municipal demand baseline, so the municipal index reads Low for every
+///   crop — 49 smallholders cannot glut a municipality, only a trading post.
+///   Harvest-week congestion is counted in farmers, so it still shows.
 /// * Juan Dela Cruz (the primary demo farmer) has declarations, expenses, a
 ///   logbook history, and a calamity report so every farmer screen is populated.
 ///
@@ -33,7 +44,9 @@ import '../models/profile.dart';
 class DemoSeed {
   const DemoSeed._();
 
-  static const String seededFlag = 'demo_seeded_v7';
+  /// Bumped whenever the seeded records change, so a device holding the old
+  /// demo data is reseeded instead of mixing the two.
+  static const String seededFlag = 'demo_seeded_v8';
   static const String coopId = 'coop-tubungan-vegetable';
   static const String juanId = 'demo-farmer-juan';
   static const String mariaId = 'demo-coop-maria';
@@ -65,6 +78,9 @@ class DemoSeed {
     );
 
     // ── Bagsakans (registered by Technicians from farmer interviews) ────────
+    // Demand is what each post takes per 90 days (demo values). The two local
+    // posts are small: Tubungan's 4.5 t of ampalaya is ~170 kg per market day
+    // over its two market days a week.
     final bagsakans = <Bagsakan>[
       Bagsakan(
         id: bagsakanTubunganId,
@@ -72,16 +88,16 @@ class DemoSeed {
         barangay: 'Zone I (Poblacion)',
         contactPerson: 'Nester T. Tabalina',
         contactNumber: '0917 555 0210',
-        capacityTons: 85,
+        capacityTons: 24,
         cropDemandTons: const {
-          'ampalaya': 14,
-          'eggplant': 18,
-          'okra': 12,
-          'string_beans': 10,
-          'tomato': 12,
-          'squash': 10,
-          'corn': 5,
-          'pechay': 4,
+          'ampalaya': 4.5,
+          'eggplant': 4.8,
+          'okra': 3,
+          'string_beans': 2.5,
+          'tomato': 3.5,
+          'squash': 3,
+          'corn': 1.5,
+          'pechay': 1.2,
         },
         createdBy: technicianId,
         notes: 'Primary municipal bagsakan operating Tuesday and Friday market days.',
@@ -93,16 +109,16 @@ class DemoSeed {
         barangay: 'Zone I (Poblacion)',
         contactPerson: 'Ramoncito Garin',
         contactNumber: '0918 555 0344',
-        capacityTons: 65,
+        capacityTons: 28,
         cropDemandTons: const {
-          'ampalaya': 10,
-          'eggplant': 14,
-          'okra': 8,
-          'string_beans': 8,
-          'tomato': 10,
-          'squash': 8,
-          'corn': 4,
-          'pechay': 3,
+          'ampalaya': 5,
+          'eggplant': 6,
+          'okra': 3,
+          'string_beans': 3,
+          'tomato': 4,
+          'squash': 3.5,
+          'corn': 2,
+          'pechay': 1.5,
         },
         createdBy: technicianId,
         notes: 'Regional consolidator hub serving southern Iloilo coastal towns.',
@@ -210,25 +226,32 @@ class DemoSeed {
     ];
 
     // ── Crop declarations ──────────────────────────────────────────────────
-    // Sized to a real upland vegetable association: smallholder plots of
-    // 0.3–0.9 ha, ~30 ha planted across eight crops. Ampalaya is the cash crop
-    // and is over-planted — 18 growers whose harvests cluster into a five-week
-    // band — which is the coordination failure AgriSense exists to surface.
-    // Eggplant lands near balance; the rest have headroom. The result is one
-    // crop reading High, one Moderate, and six Low, rather than a wall of red.
+    // Sized to smallholder vegetable growers: each planting is a plot of
+    // 200–1,200 m², and expected yield = plot area × the crop dataset's mean
+    // yield per hectare — 300–900 kg per farmer per crop per cycle, never a
+    // tonne. Ampalaya is the cash crop and is over-planted — 18 growers whose
+    // harvests cluster into a five-week band — and ten of them (with Juan)
+    // deliver to the Tubungan Municipal Bagsakan, which reads High; eggplant
+    // there is near balance; every other bagsakan and crop has room.
     final declarations = <CropDeclaration>[];
 
-    // Juan's own declarations.
+    /// Expected yield of [areaHa] of [cropId], in whole kilograms.
+    double expectedKg(String cropId, double areaHa) =>
+        (areaHa * CropCatalog.byIdOrFirst(cropId).baselineYieldPerHa)
+            .roundToDouble();
+
+    // Juan's own declarations: 700 m² of ampalaya and 400 m² of eggplant on
+    // his 1.5 ha farm (rice in the wet season, vegetables in the dry).
     declarations.add(CropDeclaration(
       id: 'decl-juan-ampalaya',
       farmerId: juanId,
       farmId: juanFarmId,
       cropId: 'ampalaya',
       variety: 'Galaxy',
-      areaHa: 1.0,
+      areaHa: 0.07,
       plantingDate: daysAgo(40),
       expectedHarvestDate: daysFromNow(30),
-      expectedYieldKg: 12000,
+      expectedYieldKg: expectedKg('ampalaya', 0.07),
       barangay: 'Igpaho',
       status: DeclarationStatus.active,
       projectedPricePerKg: 45,
@@ -243,11 +266,11 @@ class DemoSeed {
       farmId: juanFarmId,
       cropId: 'eggplant',
       variety: 'Casino',
-      areaHa: 0.5,
+      areaHa: 0.04,
       seedlingSowingDate: daysAgo(38),
       plantingDate: daysAgo(10),
       expectedHarvestDate: daysFromNow(70),
-      expectedYieldKg: 9000,
+      expectedYieldKg: expectedKg('eggplant', 0.04),
       barangay: 'Igpaho',
       status: DeclarationStatus.active,
       projectedPricePerKg: 40,
@@ -264,10 +287,10 @@ class DemoSeed {
       farmId: juanFarmId,
       cropId: 'okra',
       variety: 'Smooth Green',
-      areaHa: 0.6,
+      areaHa: 0.08,
       plantingDate: daysAgo(145),
       expectedHarvestDate: daysAgo(90),
-      expectedYieldKg: 5400,
+      expectedYieldKg: expectedKg('okra', 0.08),
       barangay: 'Igpaho',
       status: DeclarationStatus.harvested,
       projectedPricePerKg: 35,
@@ -295,25 +318,32 @@ class DemoSeed {
       bagsakanGuimbalId,
       bagsakanSuperId,
     ];
-    // (crop, growers, base area, area step, first harvest day, harvest spread)
-    const mix = <(String, int, double, double, int, int)>[
-      ('ampalaya', 18, 0.85, 0.07, 20, 35),
-      ('eggplant', 13, 0.45, 0.06, 25, 55),
-      ('okra', 5, 0.35, 0.07, 30, 70),
-      ('string_beans', 4, 0.40, 0.08, 35, 75),
-      ('tomato', 3, 0.30, 0.08, 40, 80),
-      ('squash', 3, 0.50, 0.08, 45, 85),
-      ('corn', 1, 0.80, 0.0, 60, 1),
-      ('pechay', 1, 0.30, 0.0, 22, 1),
+    // (crop, growers, plot sizes in ha cycled across its growers, first
+    // harvest day, harvest spread in days). Plot sizes keep every planting
+    // under a tonne at the dataset's mean yield: 0.07 ha of ampalaya is
+    // 840 kg, 0.05 ha of eggplant 900 kg, 0.12 ha of sweet corn 720 kg.
+    const mix = <(String, int, List<double>, int, int)>[
+      ('ampalaya', 18, [0.05, 0.07, 0.04, 0.06, 0.03, 0.07, 0.05], 20, 35),
+      ('eggplant', 13, [0.03, 0.05, 0.02, 0.04, 0.03], 25, 55),
+      ('okra', 5, [0.06, 0.09, 0.05, 0.08, 0.07], 30, 70),
+      ('string_beans', 4, [0.08, 0.10, 0.06, 0.09], 35, 75),
+      ('tomato', 3, [0.03, 0.04, 0.02], 40, 80),
+      ('squash', 3, [0.04, 0.05, 0.06], 45, 85),
+      ('corn', 1, [0.12], 60, 1),
+      ('pechay', 1, [0.06], 22, 1),
     ];
 
+    // Each member's current plot, kept so last cycle's harvest (below) can
+    // be the same plot, the same crop, and the same bagsakan.
+    final plots = <int, ({String cropId, double areaHa, DateTime planted,
+        String bagsakanId, String barangay})>{};
+
     var member = 0;
-    for (final (cropId, growers, baseArea, step, firstHarvest, spread) in mix) {
+    for (final (cropId, growers, plotSizes, firstHarvest, spread) in mix) {
       final crop = CropCatalog.byIdOrFirst(cropId);
       for (var n = 0; n < growers; n++) {
         member++;
-        final areaHa =
-            double.parse((baseArea + (member % 6) * step).toStringAsFixed(2));
+        final areaHa = plotSizes[n % plotSizes.length];
         final harvest = daysFromNow(firstHarvest + (member % spread));
         final brgy = barangays[member % barangays.length];
         final targetBagsakan = bagsakanIds[member % bagsakanIds.length];
@@ -358,16 +388,28 @@ class DemoSeed {
           defaultBagsakanId: targetBagsakan,
           createdAt: daysAgo(95),
         ));
+        // The whole farm (rice and other uses included) is 0.6–1.8 ha; the
+        // vegetable plot is a small part of it.
         farms.add(Farm(
           id: farmId,
           ownerId: farmerId,
           barangay: brgy,
-          totalAreaHa: double.parse((areaHa + 0.6).toStringAsFixed(2)),
+          totalAreaHa:
+              double.parse((0.6 + (member % 9) * 0.15).toStringAsFixed(2)),
           soilType: const ['Clay loam', 'Loam', 'Sandy loam'][member % 3],
           previousCrops: [cropId],
           createdAt: daysAgo(95),
         ));
 
+        final planted =
+            harvest.subtract(Duration(days: crop.growthDurationDays));
+        plots[member] = (
+          cropId: cropId,
+          areaHa: areaHa,
+          planted: planted,
+          bagsakanId: targetBagsakan,
+          barangay: brgy,
+        );
         declarations.add(CropDeclaration(
           id: 'decl-bg-$member',
           farmerId: farmerId,
@@ -375,10 +417,9 @@ class DemoSeed {
           cropId: cropId,
           variety: crop.name,
           areaHa: areaHa,
-          plantingDate:
-              harvest.subtract(Duration(days: crop.growthDurationDays)),
+          plantingDate: planted,
           expectedHarvestDate: harvest,
-          expectedYieldKg: areaHa * crop.baselineYieldPerHa,
+          expectedYieldKg: expectedKg(cropId, areaHa),
           barangay: brgy,
           status: DeclarationStatus.active,
           projectedPricePerKg: crop.baselinePricePerKg,
@@ -390,14 +431,16 @@ class DemoSeed {
     }
 
     // ── Expenses (Juan's Ampalaya project) ────────────────────────────────
+    // Sized to his 700 m² plot: ₱2,660 forty days into a 70-day crop, against
+    // the dataset's ~₱8,200 full-season cost for 0.07 ha of ampalaya.
     final expenses = <Expense>[
       Expense(
         id: 'exp-1',
         declarationId: 'decl-juan-ampalaya',
         farmerId: juanId,
         category: ExpenseCategory.seed,
-        description: 'Galaxy F1 ampalaya seeds (250g)',
-        amount: 3200,
+        description: 'Galaxy F1 ampalaya seeds (25 g pack)',
+        amount: 380,
         incurredOn: daysAgo(44),
       ),
       Expense(
@@ -406,7 +449,7 @@ class DemoSeed {
         farmerId: juanId,
         category: ExpenseCategory.fertilizer,
         description: 'Basal fertilizer application',
-        amount: 6400,
+        amount: 520,
         incurredOn: daysAgo(38),
         // Captured while logging the activity, not as a separate entry.
         logbookEntryId: 'log-3',
@@ -416,8 +459,8 @@ class DemoSeed {
         declarationId: 'decl-juan-ampalaya',
         farmerId: juanId,
         category: ExpenseCategory.labor,
-        description: 'Land prep & trellising (8 man-days)',
-        amount: 4000,
+        description: 'Land prep & trellising (2 man-days)',
+        amount: 900,
         incurredOn: daysAgo(38),
       ),
       Expense(
@@ -425,8 +468,8 @@ class DemoSeed {
         declarationId: 'decl-juan-ampalaya',
         farmerId: juanId,
         category: ExpenseCategory.irrigation,
-        description: 'Pump fuel & water fees',
-        amount: 1800,
+        description: 'Pump fuel',
+        amount: 300,
         incurredOn: daysAgo(20),
       ),
       Expense(
@@ -435,7 +478,7 @@ class DemoSeed {
         farmerId: juanId,
         category: ExpenseCategory.pesticide,
         description: 'Foliar spray vs. fruit fly',
-        amount: 2100,
+        amount: 560,
         incurredOn: daysAgo(12),
         logbookEntryId: 'log-4',
       ),
@@ -460,7 +503,7 @@ class DemoSeed {
         title: 'Direct seeding of ampalaya',
         performedOn: daysAgo(40),
         inputUsed: 'Galaxy F1',
-        quantity: 250,
+        quantity: 25,
         unit: 'g',
       ),
       LogbookEntry(
@@ -471,9 +514,9 @@ class DemoSeed {
         title: 'Basal fertilizer application',
         performedOn: daysAgo(38),
         inputUsed: 'Complete 14-14-14',
-        quantity: 200,
+        quantity: 15,
         unit: 'kg',
-        cost: 6400,
+        cost: 520,
         expenseId: 'exp-2',
         plannedActivityId: 'plan-2',
       ),
@@ -485,9 +528,9 @@ class DemoSeed {
         title: 'Foliar spray vs. fruit fly',
         performedOn: daysAgo(12),
         inputUsed: 'Cypermethrin',
-        quantity: 1,
+        quantity: 0.25,
         unit: 'L',
-        cost: 2100,
+        cost: 560,
         expenseId: 'exp-5',
       ),
     ];
@@ -500,12 +543,13 @@ class DemoSeed {
         barangay: 'Igpaho',
         type: CalamityType.typhoon,
         occurredOn: daysAgo(8),
-        affectedAreaHa: 0.4,
+        // 300 m² of the 700 m² plot; 35% of its expected 360 kg at ₱45/kg.
+        affectedAreaHa: 0.03,
         lossPercent: 35,
         status: VerificationStatus.underReview,
         declarationId: 'decl-juan-ampalaya',
         cropId: 'ampalaya',
-        estimatedLossValue: 18000,
+        estimatedLossValue: 5670,
         description:
             'Strong winds from TS "Crising" lodged trellises on the lower plot.',
       ),
@@ -623,7 +667,8 @@ class DemoSeed {
         farmerId: juanId,
         activity: ActivityType.harvesting,
         title: 'Harvest — pick 1',
-        scheduledOn: daysFromNow(12),
+        // Planted 40 days ago + 70 days = the declaration's harvest date.
+        scheduledOn: daysFromNow(30),
         daysAfterPlanting: 70,
         createdAt: daysAgo(60),
       ),
@@ -635,53 +680,80 @@ class DemoSeed {
         id: 'prod-juan-okra',
         declarationId: 'decl-juan-okra',
         farmerId: juanId,
-        actualYieldKg: 5200,
+        actualYieldKg: 690,
         actualPricePerKg: 36.75,
         harvestedOn: daysAgo(90),
-        lossKg: 200,
+        lossKg: 30,
         soldToChannel: SalesChannel.bagsakan,
         buyerName: 'Tubungan Municipal Bagsakan',
         bagsakanId: bagsakanTubunganId,
         notes: 'Good season; minor rejects from fruit borer.',
         createdAt: daysAgo(90),
       ),
-      for (var k = 1; k <= 8; k++)
-        ProductionReport(
-          id: 'prod-past-$k',
-          declarationId: 'decl-past-$k',
-          farmerId: 'bg-farmer-$k',
-          actualYieldKg: 2400 + (k * 350),
-          actualPricePerKg: 38 + (k % 6),
-          harvestedOn: daysAgo(30 + k * 4),
-          lossKg: 80,
-          soldToChannel: SalesChannel.bagsakan,
-          buyerName: bagsakans[k % bagsakans.length].name,
-          bagsakanId: bagsakans[k % bagsakans.length].id,
-          recordedBy: technicianId,
-          notes: 'Recorded by technician during post-harvest interview.',
-          createdAt: daysAgo(30 + k * 4),
-        ),
     ];
 
-    for (var k = 1; k <= 8; k++) {
-      final crop = CropCatalog.crops[k % CropCatalog.crops.length];
+    // Last cycle for eight members, recorded by the technician in post-harvest
+    // interviews: the same crop on the same plot, harvested 10–24 days before
+    // the current planting went in, and sold to the bagsakan the member
+    // usually delivers to — so the delivery record and the interview agree.
+    // Actual yield lands within ±10% of what the plot was expected to give.
+    const pastSeasons = <(int member, double yieldFactor, double priceFactor)>[
+      (1, 0.96, 1.02),
+      (2, 0.92, 0.97),
+      (3, 1.02, 1.00),
+      (4, 0.90, 0.95),
+      (20, 0.97, 1.04),
+      (22, 0.94, 0.98),
+      (34, 1.00, 1.01),
+      (39, 0.93, 0.96),
+    ];
+    final today = daysFromNow(0);
+    for (var k = 1; k <= pastSeasons.length; k++) {
+      final (m, yieldFactor, priceFactor) = pastSeasons[k - 1];
+      final plot = plots[m]!;
+      final crop = CropCatalog.byIdOrFirst(plot.cropId);
+      final beforePlanting =
+          plot.planted.isBefore(today) ? plot.planted : today;
+      final harvested = beforePlanting.subtract(Duration(days: 8 + k * 2));
+      final planted =
+          harvested.subtract(Duration(days: crop.growthDurationDays));
+      final expected = expectedKg(plot.cropId, plot.areaHa);
+      final actual = (expected * yieldFactor).roundToDouble();
+      final bagsakan = bagsakans.firstWhere((b) => b.id == plot.bagsakanId);
+
       declarations.add(CropDeclaration(
         id: 'decl-past-$k',
-        farmerId: 'bg-farmer-$k',
-        farmId: 'bg-farm-$k',
-        cropId: crop.id,
+        farmerId: 'bg-farmer-$m',
+        farmId: 'bg-farm-$m',
+        cropId: plot.cropId,
         variety: crop.name,
-        areaHa: 0.45,
-        plantingDate: daysAgo(30 + k * 4 + crop.growthDurationDays),
-        expectedHarvestDate: daysAgo(30 + k * 4),
-        expectedYieldKg: 2500 + (k * 350),
-        barangay: barangays[k % barangays.length],
+        areaHa: plot.areaHa,
+        plantingDate: planted,
+        expectedHarvestDate: harvested,
+        expectedYieldKg: expected,
+        barangay: plot.barangay,
         status: DeclarationStatus.harvested,
         projectedPricePerKg: crop.baselinePricePerKg,
-        bagsakanId: bagsakans[k % bagsakans.length].id,
+        bagsakanId: bagsakan.id,
         recordedBy: technicianId,
         notes: 'Last harvest recorded during technician interview.',
-        createdAt: daysAgo(30 + k * 4 + crop.growthDurationDays),
+        createdAt: planted,
+      ));
+      productionReports.add(ProductionReport(
+        id: 'prod-past-$k',
+        declarationId: 'decl-past-$k',
+        farmerId: 'bg-farmer-$m',
+        actualYieldKg: actual,
+        actualPricePerKg: double.parse(
+            (crop.baselinePricePerKg * priceFactor).toStringAsFixed(2)),
+        harvestedOn: harvested,
+        lossKg: (actual * 0.04).roundToDouble(),
+        soldToChannel: SalesChannel.bagsakan,
+        buyerName: bagsakan.name,
+        bagsakanId: bagsakan.id,
+        recordedBy: technicianId,
+        notes: 'Recorded by technician during post-harvest interview.',
+        createdAt: harvested,
       ));
     }
 

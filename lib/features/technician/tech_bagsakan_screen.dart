@@ -18,6 +18,8 @@ import '../../models/enums.dart';
 import '../../providers/app_actions.dart';
 import '../../providers/auth_controller.dart';
 import '../../providers/data_providers.dart';
+import '../shared/bagsakan_supply_widgets.dart';
+import 'tech_farmer_workspace_screen.dart';
 
 /// Technician / MAO screen for managing Bagsakan (trading post) hubs and
 /// inspecting per-bagsakan Demand vs. Farmer Supply + Recorded Deliveries.
@@ -81,11 +83,17 @@ class _TechBagsakanScreenState extends ConsumerState<TechBagsakanScreen> {
             }
 
             final totalExpected = summaries.fold<double>(
-                0, (s, b) => s + b.totalExpectedSupplyTons);
-            final totalDemand =
-                summaries.fold<double>(0, (s, b) => s + b.totalDemandTons);
-            final totalDelivered =
-                summaries.fold<double>(0, (s, b) => s + b.totalDeliveredTons);
+              0,
+              (s, b) => s + b.totalExpectedSupplyTons,
+            );
+            final totalDemand = summaries.fold<double>(
+              0,
+              (s, b) => s + b.totalDemandTons,
+            );
+            final totalDelivered = summaries.fold<double>(
+              0,
+              (s, b) => s + b.totalDeliveredTons,
+            );
 
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
@@ -95,22 +103,21 @@ class _TechBagsakanScreenState extends ConsumerState<TechBagsakanScreen> {
                   children: [
                     MetricTile(
                       label: 'Expected supply',
-                      value: Fmt.tons(totalExpected),
+                      value: Fmt.weightTons(totalExpected),
                       icon: Icons.agriculture,
                       color: AppColors.primary,
                       caption: 'next 90d cycle',
                     ),
                     MetricTile(
                       label: 'Bagsakan demand',
-                      value: Fmt.tons(totalDemand),
+                      value: Fmt.weightTons(totalDemand),
                       icon: Icons.storefront,
                       color: AppColors.info,
-                      caption:
-                          'recorded • ${summaries.length} trading posts',
+                      caption: 'recorded • ${summaries.length} trading posts',
                     ),
                     MetricTile(
                       label: 'Recorded bagsak',
-                      value: Fmt.tons(totalDelivered),
+                      value: Fmt.weightTons(totalDelivered),
                       icon: Icons.local_shipping_outlined,
                       color: AppColors.secondary,
                       caption: 'actual deliveries',
@@ -128,8 +135,11 @@ class _TechBagsakanScreenState extends ConsumerState<TechBagsakanScreen> {
                   _BagsakanSummaryCard(
                     summary: summary,
                     cropFilter: _selectedCropFilter,
-                    onEdit: () => showBagsakanFormSheet(context, ref,
-                        existing: summary.bagsakan),
+                    onEdit: () => showBagsakanFormSheet(
+                      context,
+                      ref,
+                      existing: summary.bagsakan,
+                    ),
                   ),
                   const SizedBox(height: 14),
                 ],
@@ -194,10 +204,10 @@ class _BagsakanSummaryCard extends StatelessWidget {
   final VoidCallback onEdit;
 
   Color _colorFor(SaturationLevel level) => switch (level) {
-        SaturationLevel.low => AppColors.success,
-        SaturationLevel.moderate => AppColors.riskModerate,
-        SaturationLevel.high => AppColors.riskHigh,
-      };
+    SaturationLevel.low => AppColors.success,
+    SaturationLevel.moderate => AppColors.riskModerate,
+    SaturationLevel.high => AppColors.riskHigh,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -212,7 +222,8 @@ class _BagsakanSummaryCard extends StatelessWidget {
 
     return SectionCard(
       title: b.name,
-      subtitle: 'Brgy. ${b.barangay}'
+      subtitle:
+          'Brgy. ${b.barangay}'
           '${b.contactPerson != null ? ' • ${b.contactPerson}' : ''}',
       icon: Icons.storefront,
       trailing: IconButton(
@@ -235,8 +246,8 @@ class _BagsakanSummaryCard extends StatelessWidget {
                   StatusChip.saturation(summary.overallLevel, dense: true),
                 Text(
                   summary.hasRecordedDemand
-                      ? '${Fmt.tons(summary.comparableSupplyTons)} expected / '
-                          '${Fmt.tons(summary.totalDemandTons)} recorded demand'
+                      ? '${Fmt.weightTons(summary.comparableSupplyTons)} expected / '
+                            '${Fmt.weightTons(summary.totalDemandTons)} recorded demand'
                       : 'No demand recorded yet — edit to add it',
                   style: theme.textTheme.labelSmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
@@ -254,19 +265,23 @@ class _BagsakanSummaryCard extends StatelessWidget {
               decoration: BoxDecoration(
                 color: AppColors.success.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(10),
-                border:
-                    Border.all(color: AppColors.success.withValues(alpha: 0.3)),
+                border: Border.all(
+                  color: AppColors.success.withValues(alpha: 0.3),
+                ),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.check_circle,
-                      size: 16, color: AppColors.success),
+                  const Icon(
+                    Icons.check_circle,
+                    size: 16,
+                    color: AppColors.success,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Okay magtanom subong (low supply vs. demand): '
-                      '${lowCrops.map((c) => '${c.cropName} (${Fmt.tons(c.remainingDemandTons)} needed)').join(', ')}',
+                      '${lowCrops.map((c) => '${c.cropName} (${Fmt.weightTons(c.remainingDemandTons)} needed)').join(', ')}',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: AppColors.success,
                         fontWeight: FontWeight.w700,
@@ -284,18 +299,22 @@ class _BagsakanSummaryCard extends StatelessWidget {
                 color: AppColors.riskHigh.withValues(alpha: 0.08),
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(
-                    color: AppColors.riskHigh.withValues(alpha: 0.3)),
+                  color: AppColors.riskHigh.withValues(alpha: 0.3),
+                ),
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Icon(Icons.warning_amber_rounded,
-                      size: 16, color: AppColors.riskHigh),
+                  const Icon(
+                    Icons.warning_amber_rounded,
+                    size: 16,
+                    color: AppColors.riskHigh,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       'Possible oversupply next harvest: '
-                      '${highCrops.map((c) => '${c.cropName} (${Fmt.tons(c.expectedSupplyTons)} / ${Fmt.tons(c.demandTons)})').join(', ')}',
+                      '${highCrops.map((c) => '${c.cropName} (${Fmt.weightTons(c.expectedSupplyTons)} / ${Fmt.weightTons(c.demandTons)})').join(', ')}',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: AppColors.riskHigh,
                         fontWeight: FontWeight.w700,
@@ -307,105 +326,138 @@ class _BagsakanSummaryCard extends StatelessWidget {
             ),
 
           for (final c in rows)
-            if (!c.demandRecorded)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '${c.cropName} '
-                        '(${c.farmerCount} farmer${c.farmerCount == 1 ? '' : 's'} expected)',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w700, fontSize: 13),
-                      ),
-                    ),
-                    Text(
-                      '${Fmt.tons(c.expectedSupplyTons)} / demand not recorded'
-                      '${c.deliveredSupplyTons > 0 ? ' • bagsak ${Fmt.tons(c.deliveredSupplyTons)}' : ''}',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.outline,
-                          fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              )
-            else
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          '${c.cropName} '
-                          '(${c.farmerCount} farmer${c.farmerCount == 1 ? '' : 's'} expected)',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w700, fontSize: 13),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          '${Fmt.tons(c.expectedSupplyTons)} / ${Fmt.tons(c.demandTons)} demand',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.right,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: _colorFor(c.level),
+            // Each crop opens the farmers and records its figures add up from.
+            InkWell(
+              key: ValueKey('bagsakan-crop-row-${b.id}-${c.cropId}'),
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => openBagsakanSupply(
+                context,
+                bagsakanId: b.id,
+                cropId: c.cropId,
+                onOpenFarmer: openFarmerWorkspace,
+              ),
+              child: !c.demandRecorded
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              '${c.cropName} '
+                              '(${c.farmerCount} farmer${c.farmerCount == 1 ? '' : 's'} expected)',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
+                            ),
                           ),
-                        ),
+                          Text(
+                            '${Fmt.weightTons(c.expectedSupplyTons)} / demand not recorded'
+                            '${c.deliveredSupplyTons > 0 ? ' • bagsak ${Fmt.weightTons(c.deliveredSupplyTons)}' : ''}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.outline,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  RatioBar(
-                    value: (c.index / 1.5).clamp(0.0, 1.0),
-                    color: _colorFor(c.level),
-                    height: 8,
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    spacing: 8,
-                    runSpacing: 2,
-                    children: [
-                      Text(
-                        c.level == SaturationLevel.low
-                            ? 'Low supply — ${Fmt.tons(c.remainingDemandTons)} demand open'
-                            : c.level == SaturationLevel.high
-                                ? 'Oversupply risk (+${Fmt.tons(c.surplusTons)} surplus)'
-                                : 'Near demand balance (${(c.index * 100).round()}%)',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: _colorFor(c.level),
-                          fontWeight: FontWeight.w600,
-                        ),
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${c.cropName} '
+                                  '(${c.farmerCount} farmer${c.farmerCount == 1 ? '' : 's'} expected)',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  '${Fmt.weightTons(c.expectedSupplyTons)} / ${Fmt.weightTons(c.demandTons)} demand',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.right,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: _colorFor(c.level),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          RatioBar(
+                            value: (c.index / 1.5).clamp(0.0, 1.0),
+                            color: _colorFor(c.level),
+                            height: 8,
+                          ),
+                          const SizedBox(height: 4),
+                          Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            spacing: 8,
+                            runSpacing: 2,
+                            children: [
+                              Text(
+                                c.level == SaturationLevel.low
+                                    ? 'Low supply — ${Fmt.weightTons(c.remainingDemandTons)} demand open'
+                                    : c.level == SaturationLevel.high
+                                    ? 'Oversupply risk (+${Fmt.weightTons(c.surplusTons)} surplus)'
+                                    : 'Near demand balance (${(c.index * 100).round()}%)',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: _colorFor(c.level),
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                'Recorded bagsak: ${Fmt.weightTons(c.deliveredSupplyTons)}',
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
-                      Text(
-                        'Recorded bagsak: ${Fmt.tons(c.deliveredSupplyTons)}',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                    ),
+            ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: ValueKey('bagsakan-records-${b.id}'),
+              onPressed: () => openBagsakanSupply(
+                context,
+                bagsakanId: b.id,
+                cropId: cropFilter,
+                onOpenFarmer: openFarmerWorkspace,
+              ),
+              icon: const Icon(Icons.groups_outlined, size: 18),
+              label: Text(
+                'View ${summary.farmerCount} farmer'
+                '${summary.farmerCount == 1 ? '' : 's'} & records',
               ),
             ),
+          ),
           if (b.notes != null && b.notes!.isNotEmpty) ...[
             const Divider(height: 18),
             Text(
               b.notes!,
-              style: theme.textTheme.labelSmall
-                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ],
@@ -527,14 +579,13 @@ class _BagsakanFormSheetState extends ConsumerState<_BagsakanFormSheet> {
         createdAt: widget.existing?.createdAt ?? DateTime.now(),
       );
 
-      final saved =
-          await ref.read(appActionsProvider).saveBagsakan(bagsakan);
+      final saved = await ref.read(appActionsProvider).saveBagsakan(bagsakan);
       if (mounted) Navigator.of(context).pop(saved);
     } on Object catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not save Bagsakan: $e')),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('Could not save Bagsakan: $e')));
       }
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -559,8 +610,9 @@ class _BagsakanFormSheetState extends ConsumerState<_BagsakanFormSheet> {
                 widget.existing == null
                     ? 'Add Bagsakan (from Farmer Interview)'
                     : 'Edit Bagsakan & Crop Demand',
-                style: theme.textTheme.titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w800),
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
@@ -618,15 +670,17 @@ class _BagsakanFormSheetState extends ConsumerState<_BagsakanFormSheet> {
               const SizedBox(height: 16),
               Text(
                 '90-Day Demand Capacity per Crop (Metric Tons)',
-                style: theme.textTheme.labelLarge
-                    ?.copyWith(fontWeight: FontWeight.w700),
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
               ),
               Text(
                 'Tons of each crop this bagsakan absorbs per cropping cycle, as '
                 'reported in the interview. Leave a crop blank if it was not '
                 'reported — it will show as "demand not recorded".',
-                style: theme.textTheme.labelSmall
-                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 10),
               LayoutBuilder(
@@ -644,9 +698,9 @@ class _BagsakanFormSheetState extends ConsumerState<_BagsakanFormSheet> {
                             label: '${crop.name} (tons)',
                             controller: _cropControllers[crop.id],
                             prefixIcon: Icons.scale,
-                            keyboardType:
-                                const TextInputType.numberWithOptions(
-                                    decimal: true),
+                            keyboardType: const TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
                             inputFormatters: AppTextField.decimal,
                             hint: 'Not recorded',
                             validator: (v) => _validateDemand(v, crop.name),
@@ -661,7 +715,8 @@ class _BagsakanFormSheetState extends ConsumerState<_BagsakanFormSheet> {
                 label: 'Interview / market notes (optional)',
                 controller: _notes,
                 maxLines: 2,
-                hint: 'e.g. Market days Tuesday & Friday; absorbs upland vegetables',
+                hint:
+                    'e.g. Market days Tuesday & Friday; absorbs upland vegetables',
               ),
               const SizedBox(height: 18),
               FilledButton.icon(
@@ -671,11 +726,16 @@ class _BagsakanFormSheetState extends ConsumerState<_BagsakanFormSheet> {
                         height: 18,
                         width: 18,
                         child: CircularProgressIndicator(
-                            strokeWidth: 2, color: Colors.white))
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
                     : const Icon(Icons.check),
-                label: Text(widget.existing == null
-                    ? 'Register Bagsakan'
-                    : 'Save Changes'),
+                label: Text(
+                  widget.existing == null
+                      ? 'Register Bagsakan'
+                      : 'Save Changes',
+                ),
               ),
             ],
           ),

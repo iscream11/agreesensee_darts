@@ -13,6 +13,7 @@ import 'package:agrisense/models/bagsakan.dart';
 import 'package:agrisense/models/crop_declaration.dart';
 import 'package:agrisense/models/enums.dart';
 import 'package:agrisense/models/production_report.dart';
+import 'package:agrisense/models/profile.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Loads the bundled JSON assets straight off disk, so these tests exercise the
@@ -346,6 +347,174 @@ void main() {
         reports: [report('recent', 30, 2000), report('stale', 400, 9000)],
       ).single;
       expect(summary.forCrop('okra')!.deliveredSupplyTons, closeTo(2.0, 1e-9));
+    });
+
+    test(
+        'each bagsakan total is the sum of the records it lists, with why '
+        'each one is there', () {
+      const bagsakans = [
+        Bagsakan(
+          id: 'b1',
+          name: 'Tubungan Municipal Bagsakan',
+          barangay: 'Zone I (Poblacion)',
+          cropDemandTons: {'ampalaya': 2},
+        ),
+        Bagsakan(
+          id: 'b2',
+          name: 'Guimbal Trading Post',
+          barangay: 'Zone I (Poblacion)',
+          cropDemandTons: {'ampalaya': 2},
+        ),
+      ];
+      final now = DateTime.now();
+      CropDeclaration planting(
+        String id,
+        String farmerId,
+        double kg, {
+        String? bagsakanId,
+        int harvestInDays = 30,
+        DeclarationStatus status = DeclarationStatus.active,
+      }) =>
+          CropDeclaration(
+            id: id,
+            farmerId: farmerId,
+            farmId: 'farm-$farmerId',
+            cropId: 'ampalaya',
+            variety: 'Galaxy',
+            areaHa: kg / 12000,
+            plantingDate: now.subtract(const Duration(days: 40)),
+            expectedHarvestDate: now.add(Duration(days: harvestInDays)),
+            expectedYieldKg: kg,
+            barangay: 'Igpaho',
+            status: status,
+            bagsakanId: bagsakanId,
+          );
+      ProductionReport sale(
+        String id,
+        String declarationId,
+        String farmerId,
+        double kg,
+        int daysAgo, {
+        SalesChannel channel = SalesChannel.bagsakan,
+        String? bagsakanId,
+        String? buyerName,
+      }) =>
+          ProductionReport(
+            id: id,
+            declarationId: declarationId,
+            farmerId: farmerId,
+            actualYieldKg: kg,
+            actualPricePerKg: 45,
+            harvestedOn: now.subtract(Duration(days: daysAgo)),
+            soldToChannel: channel,
+            bagsakanId: bagsakanId,
+            buyerName: buyerName,
+          );
+
+      const harvested = DeclarationStatus.harvested;
+      final declarations = [
+        // f1: the technician recorded b2 as where f1 delivers.
+        planting('f1-a', 'f1', 480),
+        planting('f1-b', 'f1', 240, bagsakanId: 'b-gone'), // not registered
+        // f2: names b1 on one planting; the other names none.
+        planting('f2-named', 'f2', 600, bagsakanId: 'b1'),
+        planting('f2-second', 'f2', 360),
+        planting('f2-late', 'f2', 400, bagsakanId: 'b1', harvestInDays: 120),
+        // f3: last delivered to b1; a later cooperative sale says nothing
+        // about where f3 drops off produce, even with a bagsakan id on it.
+        planting('f3-a', 'f3', 720),
+        planting('f3-past', 'f3', 480, status: harvested),
+        planting('f3-past2', 'f3', 300, status: harvested),
+        // f4: nothing on record says where f4 delivers.
+        planting('f4-a', 'f4', 500),
+        // f5, f6: past deliveries placed by buyer name and by declaration.
+        planting('f5-past', 'f5', 200, status: harvested),
+        planting('f6-past', 'f6', 150, bagsakanId: 'b2', status: harvested),
+      ];
+      final reports = [
+        sale('f3-bagsakan', 'f3-past', 'f3', 450, 30, bagsakanId: 'b1'),
+        sale('f3-coop', 'f3-past2', 'f3', 300, 10,
+            channel: SalesChannel.cooperative, bagsakanId: 'b2'),
+        sale('f5-buyer', 'f5-past', 'f5', 200, 40,
+            buyerName: '  guimbal trading post '),
+        sale('f6-decl', 'f6-past', 'f6', 150, 50),
+      ];
+      const profiles = {
+        'f1': Profile(
+            id: 'f1',
+            firstName: 'A',
+            lastName: 'One',
+            role: UserRole.farmer,
+            defaultBagsakanId: 'b2'),
+        'f2': Profile(
+            id: 'f2', firstName: 'B', lastName: 'Two', role: UserRole.farmer),
+      };
+      final window = SaturationWindow.next(90);
+
+      final summaries = SaturationEngine.forBagsakans(
+        bagsakans: bagsakans,
+        declarations: declarations,
+        reports: reports,
+        profilesById: profiles,
+        window: window,
+      );
+      final s1 = summaries.firstWhere((s) => s.bagsakan.id == 'b1');
+      final s2 = summaries.firstWhere((s) => s.bagsakan.id == 'b2');
+      final b1 = s1.forCrop('ampalaya')!;
+      final b2 = s2.forCrop('ampalaya')!;
+      Map<String, SupplyRouting> routing(BagsakanCropSupply c) =>
+          {for (final x in c.contributions) x.declaration.id: x.routing};
+
+      expect(routing(b1), {
+        'f2-named': SupplyRouting.declaration,
+        'f2-second': SupplyRouting.latestDeclaration,
+        'f3-a': SupplyRouting.lastDelivery,
+      });
+      expect(b1.expectedSupplyTons, closeTo(1.68, 1e-9));
+      expect(b1.farmerCount, 2, reason: 'f2 has two plantings, counted once');
+      expect(b1.outsideWindow.map((x) => x.declaration.id), ['f2-late']);
+      expect(
+        b1.contributions
+            .firstWhere((x) => x.declaration.id == 'f3-a')
+            .routingSince,
+        isNotNull,
+        reason: 'the delivery it was inferred from has a date',
+      );
+      expect(b1.deliveries.map((d) => (d.report.id, d.attribution)),
+          [('f3-bagsakan', DeliveryAttribution.report)]);
+      expect(b1.deliveredSupplyTons, closeTo(0.45, 1e-9));
+
+      // A planting naming an unregistered bagsakan falls back to what the
+      // technician recorded for the farmer.
+      expect(routing(b2), {
+        'f1-a': SupplyRouting.interview,
+        'f1-b': SupplyRouting.interview,
+      });
+      expect(b2.expectedSupplyTons, closeTo(0.72, 1e-9));
+      expect(b2.farmerCount, 1);
+      expect({for (final d in b2.deliveries) d.report.id: d.attribution}, {
+        'f5-buyer': DeliveryAttribution.buyerName,
+        'f6-decl': DeliveryAttribution.declaration,
+      });
+      expect(b2.deliveredSupplyTons, closeTo(0.35, 1e-9),
+          reason: 'the cooperative sale is not a bagsakan delivery');
+
+      expect(s1.farmerCount, 2);
+      expect(s1.recordedDeliveryCount, 1);
+      expect(s2.recordedDeliveryCount, 2);
+
+      // f4's planting is real supply that no record places anywhere: it is
+      // listed, not credited to a bagsakan.
+      expect(
+        SaturationEngine.unroutedSupply(
+          bagsakans: bagsakans,
+          declarations: declarations,
+          reports: reports,
+          profilesById: profiles,
+          window: window,
+        ).map((d) => d.id),
+        ['f4-a'],
+      );
     });
   });
 

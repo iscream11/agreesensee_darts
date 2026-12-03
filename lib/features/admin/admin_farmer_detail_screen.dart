@@ -186,14 +186,14 @@ class AdminFarmerDetailScreen extends ConsumerWidget {
                   icon: Icons.grass,
                   color: AppColors.info,
                   caption: '${Fmt.area(active.fold<double>(0, (s, d) => s + d.areaHa))} • '
-                      '${Fmt.tons(active.fold<double>(0, (s, d) => s + d.expectedYieldKg) / 1000)} expected',
+                      '${Fmt.weightTons(active.fold<double>(0, (s, d) => s + d.expectedYieldKg) / 1000)} expected',
                 ),
                 MetricTile(
                   label: 'Harvest reports',
                   value: '${reports.length}',
                   icon: Icons.local_shipping_outlined,
                   color: AppColors.tertiary,
-                  caption: '${Fmt.tons(reports.fold<double>(0, (s, r) => s + r.actualYieldKg) / 1000)} harvested',
+                  caption: '${Fmt.weightTons(reports.fold<double>(0, (s, r) => s + r.actualYieldKg) / 1000)} harvested',
                 ),
                 MetricTile(
                   label: 'Encoded by staff',

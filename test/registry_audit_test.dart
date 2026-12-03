@@ -39,12 +39,13 @@ void main() {
         verifiedAt: verifiedAt,
       );
 
+  // Defaults are a 500 m² okra plot at the dataset's mean 9 t/ha.
   CropDeclaration decl(
     String id, {
     required String farmerId,
     required String farmId,
-    double areaHa = 0.5,
-    double yieldKg = 5000,
+    double areaHa = 0.05,
+    double yieldKg = 450,
     String barangay = 'Igpaho',
     DeclarationStatus status = DeclarationStatus.active,
     String? recordedBy,
@@ -79,6 +80,7 @@ void main() {
     List<CropDeclaration> declarations = const [],
     List<ProductionReport> reports = const [],
     List<Bagsakan> bagsakans = const [hub],
+    Map<String, double> yieldCeilingKgPerHa = const {},
   }) =>
       RegistryAudit.summarize(
         farmers: farmers,
@@ -87,6 +89,7 @@ void main() {
         declarations: declarations,
         reports: reports,
         bagsakans: bagsakans,
+        yieldCeilingKgPerHa: yieldCeilingKgPerHa,
       );
 
   test('totals are exact counts and sums of the records given', () {
@@ -107,12 +110,12 @@ void main() {
         Farm(id: 'fb', ownerId: 'b', barangay: 'Igpaho', totalAreaHa: 0.75),
       ],
       declarations: [
-        decl('d1', farmerId: 'a', farmId: 'fa', areaHa: 0.5, yieldKg: 4000),
+        decl('d1', farmerId: 'a', farmId: 'fa', areaHa: 0.06, yieldKg: 540),
         decl('d2',
             farmerId: 'b',
             farmId: 'fb',
-            areaHa: 0.25,
-            yieldKg: 1000,
+            areaHa: 0.03,
+            yieldKg: 270,
             recordedBy: 'tech'),
         decl('d3',
             farmerId: 'a',
@@ -125,7 +128,7 @@ void main() {
           id: 'r1',
           declarationId: 'd3',
           farmerId: 'a',
-          actualYieldKg: 3200,
+          actualYieldKg: 430,
           actualPricePerKg: 30,
           harvestedOn: DateTime(2026, 8, 2),
           bagsakanId: 'hub',
@@ -145,14 +148,14 @@ void main() {
     expect(s.declarationCount, 3);
     expect(s.activeDeclarations, 2);
     expect(s.status(DeclarationStatus.harvested), 1);
-    expect(s.activeAreaHa, closeTo(0.75, 1e-9));
-    expect(s.activeExpectedYieldKg, closeTo(5000, 1e-9));
+    expect(s.activeAreaHa, closeTo(0.09, 1e-9));
+    expect(s.activeExpectedYieldKg, closeTo(810, 1e-9));
     expect(s.declarationsEncodedByStaff, 2);
     expect(s.harvestReportCount, 1);
-    expect(s.harvestedKg, closeTo(3200, 1e-9));
+    expect(s.harvestedKg, closeTo(430, 1e-9));
     expect(s.harvestReportsByStaff, 1);
     expect(s.bagsakanDeliveryCount, 1);
-    expect(s.bagsakanDeliveredKg, closeTo(3200, 1e-9));
+    expect(s.bagsakanDeliveredKg, closeTo(430, 1e-9));
 
     final igpaho = s.byBarangay.singleWhere((b) => b.barangay == 'Igpaho');
     expect(igpaho.farmers, 3);
@@ -305,5 +308,129 @@ void main() {
     final issue = s.issues.singleWhere((i) => i.recordId == 'empty');
     expect(issue.kind, IssueKind.missingField);
     expect(issue.severity, IssueSeverity.warning);
+  });
+
+  group('volumes one farmer is not expected to produce are flagged', () {
+    const farms = [
+      Farm(id: 'fa', ownerId: 'a', barangay: 'Igpaho', totalAreaHa: 1.5),
+    ];
+    List<RegistryIssue> volumeIssues(RegistrySummary s) =>
+        s.issues.where((i) => i.kind == IssueKind.volumeToVerify).toList();
+
+    test('a planting expecting a tonne or more, as a warning — not altered',
+        () {
+      // 0.7 ha typed where 0.07 ha (700 m²) was meant.
+      final typo = decl('typo',
+          farmerId: 'a', farmId: 'fa', areaHa: 0.7, yieldKg: 6300);
+      final s = audit(farmers: [farmer('a')], farms: farms, declarations: [typo]);
+      final issue = volumeIssues(s).single;
+      expect(issue.severity, IssueSeverity.warning);
+      expect(issue.farmerId, 'a');
+      expect(issue.recordId, 'typo');
+      expect(issue.message, contains('6300 kg'));
+      expect(issue.message, contains('10,000 m²'));
+      // Reported, not repaired: the totals still carry the record as given.
+      expect(s.activeExpectedYieldKg, 6300);
+    });
+
+    test('the threshold is inclusive at 1,000 kg', () {
+      final under = audit(
+        farmers: [farmer('a')],
+        farms: farms,
+        declarations: [
+          decl('d', farmerId: 'a', farmId: 'fa', areaHa: 0.11, yieldKg: 999),
+        ],
+      );
+      expect(volumeIssues(under), isEmpty);
+      final at = audit(
+        farmers: [farmer('a')],
+        farms: farms,
+        declarations: [
+          decl('d', farmerId: 'a', farmId: 'fa', areaHa: 0.12, yieldKg: 1000),
+        ],
+      );
+      expect(volumeIssues(at), hasLength(1));
+    });
+
+    test('standing plantings of one crop that add up to a tonne', () {
+      final s = audit(
+        farmers: [farmer('a')],
+        farms: farms,
+        declarations: [
+          decl('p1', farmerId: 'a', farmId: 'fa', areaHa: 0.06, yieldKg: 540),
+          decl('p2', farmerId: 'a', farmId: 'fa', areaHa: 0.06, yieldKg: 540),
+          // Harvested and cancelled plantings are not this cycle's supply.
+          decl('old',
+              farmerId: 'a',
+              farmId: 'fa',
+              areaHa: 0.06,
+              yieldKg: 540,
+              status: DeclarationStatus.harvested),
+          decl('dropped',
+              farmerId: 'a',
+              farmId: 'fa',
+              areaHa: 0.06,
+              yieldKg: 540,
+              status: DeclarationStatus.cancelled),
+        ],
+      );
+      final issue = volumeIssues(s).single;
+      expect(issue.recordId, isNull,
+          reason: 'one finding about two records, not one per record');
+      expect(issue.message, contains('2 standing'));
+      expect(issue.message, contains('1080 kg'));
+    });
+
+    test('a yield per hectare above the dataset ceiling', () {
+      final s = audit(
+        farmers: [farmer('a')],
+        farms: farms,
+        yieldCeilingKgPerHa: const {'okra': 11000},
+        declarations: [
+          // 900 kg from 500 m² is 18 t/ha — okra's recorded best is 11.
+          decl('dense', farmerId: 'a', farmId: 'fa', areaHa: 0.05,
+              yieldKg: 900),
+          // Exactly at the ceiling is not above it.
+          decl('atCeiling', farmerId: 'a', farmId: 'fa', areaHa: 0.002,
+              yieldKg: 22),
+          decl('cancelled',
+              farmerId: 'a',
+              farmId: 'fa',
+              areaHa: 0.01,
+              yieldKg: 900,
+              status: DeclarationStatus.cancelled),
+        ],
+      );
+      final flagged = volumeIssues(s).map((i) => i.recordId).toList();
+      expect(flagged, ['dense']);
+    });
+
+    test('a harvest report of a tonne or more', () {
+      final s = audit(
+        farmers: [farmer('a')],
+        farms: farms,
+        declarations: [
+          decl('done',
+              farmerId: 'a',
+              farmId: 'fa',
+              status: DeclarationStatus.harvested),
+        ],
+        reports: [
+          ProductionReport(
+            id: 'big',
+            declarationId: 'done',
+            farmerId: 'a',
+            actualYieldKg: 1200,
+            actualPricePerKg: 30,
+            harvestedOn: DateTime(2026, 8, 2),
+            bagsakanId: 'hub',
+          ),
+        ],
+      );
+      final issue = volumeIssues(s).single;
+      expect(issue.recordId, 'big');
+      expect(issue.message, contains('1200 kg of Okra'));
+      expect(s.harvestedKg, 1200);
+    });
   });
 }

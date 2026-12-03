@@ -17,6 +17,10 @@ import '../../models/profile.dart';
 class RegistryAudit {
   const RegistryAudit._();
 
+  /// [yieldCeilingKgPerHa] is the highest yield per hectare the crop dataset
+  /// records for each crop (crop id → kg/ha); a planting expecting more is
+  /// flagged. [singleFarmerCycleKg] is the per-farmer, per-crop, per-cycle
+  /// volume at or above which a record is flagged for confirmation.
   static RegistrySummary summarize({
     required List<Profile> farmers,
     required List<Profile> staff,
@@ -24,6 +28,8 @@ class RegistryAudit {
     required List<CropDeclaration> declarations,
     required List<ProductionReport> reports,
     required List<Bagsakan> bagsakans,
+    Map<String, double> yieldCeilingKgPerHa = const {},
+    double singleFarmerCycleKg = AppConstants.singleFarmerCycleReviewKg,
   }) {
     final farmerById = {for (final f in farmers) f.id: f};
     final staffById = {for (final s in staff) s.id: s};
@@ -243,6 +249,51 @@ class RegistryAudit {
       }
     }
 
+    // ── Volumes to verify ─────────────────────────────────────────────────
+    // Flagged for a technician to confirm, never altered: the record may be
+    // right, but these are the figures a mistyped area produces, and they
+    // flow straight into every bagsakan's expected supply.
+    final standing = <(String, String), List<CropDeclaration>>{};
+    for (final d in declarations) {
+      if (d.status.isActive) {
+        standing.putIfAbsent((d.farmerId, d.cropId), () => []).add(d);
+      }
+    }
+    for (final MapEntry(key: (farmerId, _), value: list) in standing.entries) {
+      final kg = list.fold<double>(0, (s, d) => s + d.expectedYieldKg);
+      if (kg < singleFarmerCycleKg) continue;
+      final area = list.fold<double>(0, (s, d) => s + d.areaHa);
+      final owner = farmerById[farmerId];
+      final who = owner != null ? _name(owner) : 'Account $farmerId';
+      final crop = list.first.cropName;
+      issues.add(RegistryIssue(
+        severity: IssueSeverity.warning,
+        kind: IssueKind.volumeToVerify,
+        message: '${list.length == 1 ? '$who\'s $crop planting expects' : '$who has ${list.length} standing $crop plantings expecting'} '
+            '${_kg(kg)} from ${_ha(area)} this cycle — at or above the '
+            '${_kg(singleFarmerCycleKg)} one farmer is expected to harvest of '
+            'a crop. Confirm the planted area (1 ha = 10,000 m²).',
+        farmerId: farmerId,
+        recordId: list.length == 1 ? list.single.id : null,
+      ));
+    }
+    for (final d in declarations) {
+      if (d.status == DeclarationStatus.cancelled || d.areaHa <= 0) continue;
+      final ceiling = yieldCeilingKgPerHa[d.cropId];
+      if (ceiling == null || ceiling <= 0) continue;
+      final perHa = d.expectedYieldKg / d.areaHa;
+      if (perHa <= ceiling * (1 + 1e-6)) continue;
+      issues.add(RegistryIssue(
+        severity: IssueSeverity.warning,
+        kind: IssueKind.volumeToVerify,
+        message: '${d.cropName} planting expects ${_kg(d.expectedYieldKg)} '
+            'from ${_ha(d.areaHa)} (${_tPerHa(perHa)}) — above the highest '
+            'yield the crop dataset records (${_tPerHa(ceiling)}).',
+        farmerId: d.farmerId,
+        recordId: d.id,
+      ));
+    }
+
     for (final entry in activeAreaByFarm.entries) {
       final farm = farmById[entry.key];
       if (farm == null || farm.totalAreaHa <= 0) continue;
@@ -323,6 +374,18 @@ class RegistryAudit {
           kind: IssueKind.relationshipMismatch,
           message: 'A ${decl.cropName} harvest report is filed under a '
               'different farmer from its planting.',
+          farmerId: r.farmerId,
+          recordId: r.id,
+        ));
+      }
+      if (r.actualYieldKg >= singleFarmerCycleKg) {
+        issues.add(RegistryIssue(
+          severity: IssueSeverity.warning,
+          kind: IssueKind.volumeToVerify,
+          message: 'A harvest report records ${_kg(r.actualYieldKg)}'
+              '${decl != null ? ' of ${decl.cropName}' : ''} from one farmer '
+              'in one cycle (${_date(r.harvestedOn)}) — at or above the '
+              '${_kg(singleFarmerCycleKg)} expected. Confirm the quantity.',
           farmerId: r.farmerId,
           recordId: r.id,
         ));
@@ -429,6 +492,8 @@ class RegistryAudit {
   static String _ha(double v) =>
       '${v.toStringAsFixed(v == v.roundToDouble() ? 0 : 2)} ha';
   static String _kg(double v) => '${v.toStringAsFixed(0)} kg';
+  static String _tPerHa(double kgPerHa) =>
+      '${(kgPerHa / 1000).toStringAsFixed(1)} t/ha';
   static String _date(DateTime d) =>
       '${d.year}-${d.month.toString().padLeft(2, '0')}-'
       '${d.day.toString().padLeft(2, '0')}';
@@ -535,7 +600,8 @@ enum IssueKind {
   farmerWithoutFarm('Farmer without a farm'),
   missingField('Missing information'),
   missingRecord('Missing record'),
-  invalidValue('Impossible value');
+  invalidValue('Impossible value'),
+  volumeToVerify('Volume to verify');
 
   const IssueKind(this.label);
   final String label;

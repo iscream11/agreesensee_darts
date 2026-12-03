@@ -153,6 +153,12 @@ final registrySummaryProvider =
     declarations: await ref.watch(allDeclarationsProvider.future),
     reports: await ref.watch(allProductionReportsProvider.future),
     bagsakans: await ref.watch(bagsakansProvider.future),
+    // The highest yield per hectare the bundled crop dataset records — the
+    // same calibration the declaration form derives expected yield from.
+    yieldCeilingKgPerHa: {
+      for (final e in ref.watch(calibrationProvider).entries)
+        e.key: e.value.maxYieldKgPerHa,
+    },
   );
 });
 
@@ -231,6 +237,24 @@ final bagsakanSaturationProvider =
     reports: reports,
     profilesById: {for (final f in farmers) f.id: f},
     window: window,
+  );
+});
+
+/// Active plantings harvesting in the same window that no record places at a
+/// registered bagsakan — supply counted at none of the bagsakans, listed so
+/// the bagsakan totals can say what they leave out.
+final unroutedSupplyProvider =
+    FutureProvider.autoDispose<List<CropDeclaration>>((ref) async {
+  final bagsakans = await ref.watch(bagsakansProvider.future);
+  final declarations = await ref.watch(allDeclarationsProvider.future);
+  final reports = await ref.watch(allProductionReportsProvider.future);
+  final farmers = await ref.watch(allFarmersProvider.future);
+  return SaturationEngine.unroutedSupply(
+    bagsakans: bagsakans,
+    declarations: declarations,
+    reports: reports,
+    profilesById: {for (final f in farmers) f.id: f},
+    window: ref.watch(saturationWindowProvider),
   );
 });
 

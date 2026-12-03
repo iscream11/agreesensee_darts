@@ -64,6 +64,15 @@ class AppConstants {
   /// same crop in the same ISO week before the period is flagged as congested
   /// (Phase 9 — harvest synchronization).
   static const int harvestCongestionThreshold = 5;
+
+  /// Harvest volume (kg) of one crop, from one farmer, in one cropping cycle
+  /// at or above which a record is flagged for a technician to confirm.
+  ///
+  /// Set by the project team (Dec 2026): a smallholder in the study area does
+  /// not harvest a tonne of a single crop in one cycle, so a figure that large
+  /// usually means a mistyped area (hectares entered as square metres, or the
+  /// whole farm entered as the plot). Records are flagged, never altered.
+  static const double singleFarmerCycleReviewKg = 1000;
 }
 
 /// A single reference crop with the agronomic and economic baselines used by
