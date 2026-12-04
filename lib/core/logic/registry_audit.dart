@@ -488,7 +488,7 @@ class RegistryAudit {
   }
 
   static String _name(Profile p) =>
-      p.fullName.isEmpty ? 'Account ${p.id}' : p.fullName;
+      p.hasName ? p.fullName : 'Account ${p.id}';
   static String _ha(double v) =>
       '${v.toStringAsFixed(v == v.roundToDouble() ? 0 : 2)} ha';
   static String _kg(double v) => '${v.toStringAsFixed(0)} kg';

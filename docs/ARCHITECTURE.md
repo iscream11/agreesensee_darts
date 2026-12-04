@@ -54,6 +54,11 @@ modes behind one API:
 | Writes | Supabase upsert + cache; optimistic local write on failure | `CollectionStore` only |
 | Realtime | `supabase.stream()` | one-shot snapshot |
 
+An optimistic local write is not sent later, and the next successful read
+replaces it. A calendar tick has to reach the MAO, so it passes
+`requireServer: true`: without the server's answer nothing is saved and the
+farmer is told to try again.
+
 `CollectionStore<T>` is a typed JSON collection persisted in
 `SharedPreferences`, keyed by table name — the on-device system of record in
 demo mode and the last-synced mirror in live mode.
@@ -111,9 +116,11 @@ demo mode and the last-synced mirror in live mode.
 | Concern | Implementation |
 |---|---|
 | Agronomic logbook | `LogbookEntry` model + `logbook_form_screen.dart` (activity type, input used, quantity, cost) |
+| Calendar tick → logbook | `AppActions.tickPlannedActivity` / `untickPlannedActivity` keep `planned_activities` and `logbook_entries` in step, one entry per activity |
+| MAO and cooperative view | `farmLogProvider` + `features/shared/farm_logbook.dart`, read-only, from the same rows |
 | Incident reporting | `CalamityReport` model + `calamity_form_screen.dart` (type, loss %, affected area, damage markers) |
 | Verification lifecycle | `VerificationStatus` enum (submitted → under review → verified → endorsed) shown as status chips |
-| UI | `features/farmer/records_screen.dart` (Logbook + Incidents tabs) |
+| UI | `features/farmer/records_screen.dart` (Calendar + Logbook + Incidents tabs) |
 
 ---
 

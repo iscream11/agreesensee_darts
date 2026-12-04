@@ -72,9 +72,12 @@ class AppActions {
                 agronomy: agronomy,
                 existing: existing,
               );
-        // Replace the pending half of the plan; settled operations are re-saved
-        // unchanged by `reschedule`, so a clean sweep is safe.
-        await repo.removeForDeclaration(saved.id);
+        // Replace only the pending half of the plan. Deleting a done operation,
+        // even to re-save it, makes the database drop its logbook entry's link
+        // to it (`on delete set null`).
+        for (final a in existing.where((a) => a.isPending)) {
+          await repo.remove(a.id);
+        }
         await repo.saveAll(plan);
         ref.invalidate(plannedActivitiesProvider);
         ref.invalidate(plannedForDeclarationProvider(saved.id));
@@ -123,7 +126,7 @@ class AppActions {
           break;
         }
       }
-      ref.invalidate(logbookProvider);
+      _refreshLogbook();
     }
     _refreshLedger(expense.declarationId);
   }
@@ -139,78 +142,243 @@ class AppActions {
   /// produces both records, linked in both directions.
   ///
   /// The expense is written first so a failure leaves no logbook entry claiming
-  /// a cost that was never recorded; if the entry write then fails, the expense
-  /// is rolled back rather than orphaned in the ledger.
+  /// a cost that was never recorded. It is written without its link: the
+  /// database refuses a link to an entry that does not exist yet, so it gets it
+  /// once the entry is saved. If a later write fails, the earlier ones are rolled
+  /// back rather than orphaned.
+  ///
+  /// [requireServer] is as for `SyncedRepository.save`.
   Future<LogbookEntry> saveActivityWithCost(
     LogbookEntry entry, {
     Expense? expense,
+    bool requireServer = false,
   }) async {
     final logRepo = ref.read(logbookRepositoryProvider);
 
     if (expense == null) {
-      final saved = await logRepo.save(entry);
-      ref.invalidate(logbookProvider);
+      final saved = await logRepo.save(entry, requireServer: requireServer);
+      _refreshLogbook();
       return saved;
     }
 
     final expenseRepo = ref.read(expenseRepositoryProvider);
-    final savedExpense = await expenseRepo.save(
-      expense.copyWith(logbookEntryId: entry.id),
-    );
+    final savedExpense =
+        await expenseRepo.save(expense, requireServer: requireServer);
 
+    LogbookEntry? saved;
     try {
-      final saved = await logRepo.save(
+      saved = await logRepo.save(
         entry.copyWith(expenseId: savedExpense.id, cost: savedExpense.amount),
+        requireServer: requireServer,
       );
-      ref.invalidate(logbookProvider);
-      _refreshLedger(savedExpense.declarationId);
+      await expenseRepo.save(
+        savedExpense.copyWith(logbookEntryId: saved.id),
+        requireServer: requireServer,
+      );
       return saved;
     } on Object {
       // Roll back so the ledger never carries a cost with no activity behind it.
+      if (saved != null) await logRepo.remove(saved.id);
       await expenseRepo.remove(savedExpense.id);
-      _refreshLedger(savedExpense.declarationId);
       rethrow;
+    } finally {
+      _refreshLogbook();
+      _refreshLedger(savedExpense.declarationId);
     }
   }
 
-  /// Delete a logbook entry together with the expense it created.
+  /// Delete a logbook entry together with the expense it created. If it came
+  /// from the crop calendar, that operation goes back to not done.
   Future<void> deleteActivityWithCost(LogbookEntry entry) async {
+    final planned =
+        await ref.read(plannedActivityRepositoryProvider).forFarmer(entry.farmerId);
+    for (final a in planned) {
+      if (a.isDone &&
+          (a.logbookEntryId == entry.id || entry.plannedActivityId == a.id)) {
+        return _reopen(a, entry);
+      }
+    }
+    await _removeEntry(entry);
+  }
+
+  Future<void> _removeEntry(
+    LogbookEntry entry, {
+    bool requireServer = false,
+  }) async {
     if (entry.expenseId != null) {
       final expenseRepo = ref.read(expenseRepositoryProvider);
       final all = await expenseRepo.forFarmer(entry.farmerId);
       for (final e in all) {
         if (e.id == entry.expenseId) {
-          await expenseRepo.remove(e.id);
+          await expenseRepo.remove(e.id, requireServer: requireServer);
           _refreshLedger(e.declarationId);
           break;
         }
       }
     }
-    await ref.read(logbookRepositoryProvider).remove(entry.id);
-    ref.invalidate(logbookProvider);
+    await ref
+        .read(logbookRepositoryProvider)
+        .remove(entry.id, requireServer: requireServer);
+    _refreshLogbook();
   }
 
   // ── Crop calendar ─────────────────────────────────────────────────────────
 
+  /// Operations being ticked or unticked right now, so a double tap is ignored.
+  final _settling = <String>{};
+
+  /// The stored copy of [planned], which may have changed since it was shown.
+  Future<PlannedActivity> _stored(PlannedActivity planned) async {
+    final all = await ref
+        .read(plannedActivityRepositoryProvider)
+        .forDeclaration(planned.declarationId);
+    for (final a in all) {
+      if (a.id == planned.id) return a;
+    }
+    throw const CalendarChangedException();
+  }
+
+  /// The logbook entry that records [planned] as done, if there is one.
+  Future<LogbookEntry?> logbookEntryFor(PlannedActivity planned) async {
+    final entries =
+        await ref.read(logbookRepositoryProvider).forFarmer(planned.farmerId);
+    for (final e in entries) {
+      if (e.id == planned.logbookEntryId || e.plannedActivityId == planned.id) {
+        return e;
+      }
+    }
+    return null;
+  }
+
+  /// Marks [planned] as done with the logbook entry that [writeEntry] saves.
+  ///
+  /// Returns false, and writes nothing, if it is already done or is being saved:
+  /// one operation has one logbook entry. If the calendar cannot be updated, the
+  /// entry is taken back, so the two never disagree. The MAO has to see both, so
+  /// neither is kept on this device alone.
+  ///
+  /// [writeEntry] is given the entry an earlier try left behind, if its
+  /// connection dropped half-way. It returns what it saved and how to undo that.
+  Future<bool> _complete(
+    PlannedActivity planned,
+    Future<({LogbookEntry entry, Future<void> Function() undo})> Function(
+            LogbookEntry? leftover)
+        writeEntry,
+  ) async {
+    if (!_settling.add(planned.id)) return false;
+    try {
+      final current = await _stored(planned);
+      if (current.isDone) return false;
+
+      final written = await writeEntry(await logbookEntryFor(current));
+      try {
+        await ref.read(plannedActivityRepositoryProvider).save(
+              current.copyWith(
+                status: PlannedActivityStatus.done,
+                logbookEntryId: written.entry.id,
+                completedOn: written.entry.performedOn,
+              ),
+              requireServer: true,
+            );
+      } on Object {
+        await written.undo();
+        rethrow;
+      }
+      return true;
+    } finally {
+      _settling.remove(planned.id);
+      _refreshCalendar(planned.declarationId);
+    }
+  }
+
   /// Mark a scheduled operation as done by logging what was actually performed,
-  /// with the cost if one was incurred.
-  Future<void> completePlannedActivity({
+  /// with the cost if one was incurred. False if it was done already.
+  Future<bool> completePlannedActivity({
     required PlannedActivity planned,
     required LogbookEntry entry,
     Expense? expense,
-  }) async {
-    final saved = await saveActivityWithCost(
-      entry.copyWith(plannedActivityId: planned.id),
-      expense: expense,
-    );
-    await ref.read(plannedActivityRepositoryProvider).save(
-          planned.copyWith(
-            status: PlannedActivityStatus.done,
-            logbookEntryId: saved.id,
-            completedOn: entry.performedOn,
-          ),
+  }) =>
+      _complete(planned, (leftover) async {
+        // Filled in again, so it replaces what the first try left.
+        if (leftover != null) await _removeEntry(leftover, requireServer: true);
+        final saved = await saveActivityWithCost(
+          entry.copyWith(plannedActivityId: planned.id),
+          expense: expense,
+          requireServer: true,
         );
-    _refreshCalendar(planned.declarationId);
+        return (entry: saved, undo: () => _removeEntry(saved));
+      });
+
+  /// Tick a scheduled operation as done on [doneOn]. False if it was done
+  /// already.
+  ///
+  /// The entry says only what the tick says: which activity, for which crop, and
+  /// when. The recommended input and rate are advice, not a record of what was
+  /// used, so they are left out.
+  Future<bool> tickPlannedActivity(PlannedActivity planned, DateTime doneOn) {
+    final now = DateTime.now();
+    if (doneOn.isAfter(now)) {
+      throw ArgumentError.value(doneOn, 'doneOn', 'is in the future');
+    }
+    final day = DateTime(doneOn.year, doneOn.month, doneOn.day);
+    return _complete(planned, (leftover) async {
+      final saved = await saveActivityWithCost(
+        // What an earlier try left may hold details and a cost. A tick has none
+        // to put in their place, so it only corrects the date.
+        leftover?.copyWith(performedOn: day, plannedActivityId: planned.id) ??
+            LogbookEntry(
+              id: IdGen.uuid(),
+              farmerId: planned.farmerId,
+              declarationId: planned.declarationId,
+              activity: planned.activity,
+              title: planned.title,
+              performedOn: day,
+              plannedActivityId: planned.id,
+              createdAt: now,
+            ),
+        requireServer: true,
+      );
+      return (
+        entry: saved,
+        undo: () => leftover == null
+            ? _removeEntry(saved)
+            : saveActivityWithCost(leftover),
+      );
+    });
+  }
+
+  /// Untick a done operation: it is pending again, and its logbook entry (with
+  /// any cost recorded on it) is removed.
+  Future<void> untickPlannedActivity(PlannedActivity planned) async {
+    final current = await _stored(planned);
+    if (!current.isDone) return _refreshCalendar(planned.declarationId);
+    await _reopen(current, await logbookEntryFor(current));
+  }
+
+  /// Puts [planned] back to pending and removes [entry]; if the entry cannot be
+  /// removed, [planned] stays done.
+  Future<void> _reopen(PlannedActivity planned, LogbookEntry? entry) async {
+    if (!_settling.add(planned.id)) return;
+    final repo = ref.read(plannedActivityRepositoryProvider);
+    try {
+      await repo.save(
+        planned.copyWith(
+          status: PlannedActivityStatus.pending,
+          clearCompletion: true,
+        ),
+        requireServer: true,
+      );
+      if (entry == null) return;
+      try {
+        await _removeEntry(entry, requireServer: true);
+      } on Object {
+        await repo.save(planned);
+        rethrow;
+      }
+    } finally {
+      _settling.remove(planned.id);
+      _refreshCalendar(planned.declarationId);
+    }
   }
 
   /// Dismiss a scheduled operation the farmer does not intend to perform.
@@ -551,6 +719,11 @@ class AppActions {
     ref.invalidate(farmerExpensesProvider);
   }
 
+  void _refreshLogbook() {
+    ref.invalidate(logbookProvider);
+    ref.invalidate(farmLogProvider);
+  }
+
   void _refreshCalendar(String declarationId) {
     ref.invalidate(plannedActivitiesProvider);
     ref.invalidate(plannedForDeclarationProvider(declarationId));
@@ -567,6 +740,16 @@ class AppActions {
 }
 
 final appActionsProvider = Provider<AppActions>((ref) => AppActions(ref));
+
+/// The operation was removed from the calendar after it was shown, for example
+/// because the crop was deleted or its planting date changed.
+class CalendarChangedException implements Exception {
+  const CalendarChangedException();
+
+  @override
+  String toString() =>
+      'this activity is no longer on the calendar. Refresh and try again.';
+}
 
 /// A past harvest captured during a technician interview. All fields are
 /// required except the bagsakan / buyer, which depend on [channel].

@@ -8,7 +8,6 @@ import '../../core/logic/saturation_engine.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/id_gen.dart';
-import '../../core/utils/rsbsa.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/form_fields.dart';
 import '../../data/agronomy_dataset.dart';
@@ -22,6 +21,7 @@ import '../../providers/auth_controller.dart';
 import '../../providers/core_providers.dart';
 import '../../providers/data_providers.dart';
 import '../../repositories/synced_repository.dart';
+import '../shared/registry_widgets.dart';
 import 'widgets/pre_declaration_risk_panel.dart';
 
 /// Create or edit a crop declaration.
@@ -1237,8 +1237,8 @@ class _TechnicianEncodingBanner extends StatelessWidget {
                     style: const TextStyle(
                         fontWeight: FontWeight.w700, fontSize: 13)),
                 Text(
-                  'Brgy. ${farmer.barangay ?? '—'}'
-                  '${farmer.rsbsaNumber != null ? ' • RSBSA ${Rsbsa.displayLabel(farmer.rsbsaNumber!)}' : ''}',
+                  'Brgy. ${farmer.barangay ?? '—'} • '
+                  '${farmerReferenceLine(farmer)}',
                   style: theme.textTheme.labelSmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant),
                 ),

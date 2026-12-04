@@ -91,6 +91,7 @@ class LogbookEntry extends Equatable {
   /// expense is deleted, since passing null through the `??` fallbacks below
   /// would silently keep the old values.
   LogbookEntry copyWith({
+    DateTime? performedOn,
     String? declarationId,
     String? details,
     String? inputUsed,
@@ -106,7 +107,7 @@ class LogbookEntry extends Equatable {
         farmerId: farmerId,
         activity: activity,
         title: title,
-        performedOn: performedOn,
+        performedOn: performedOn ?? this.performedOn,
         declarationId: declarationId ?? this.declarationId,
         details: details ?? this.details,
         inputUsed: inputUsed ?? this.inputUsed,

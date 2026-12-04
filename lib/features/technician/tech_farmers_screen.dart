@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
-import '../../core/utils/rsbsa.dart';
 import '../../core/widgets/async_value_view.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/status_chip.dart';
@@ -19,6 +18,7 @@ import '../farmer/declaration_detail_screen.dart';
 import '../farmer/declaration_form_screen.dart';
 import '../farmer/production_report_sheet.dart';
 import '../shared/farmer_verification_actions.dart';
+import '../shared/registry_widgets.dart';
 import 'tech_farmer_workspace_screen.dart';
 import 'tech_harvest_interview_sheet.dart';
 import 'tech_register_farmer_sheet.dart';
@@ -101,7 +101,7 @@ class _TechFarmersScreenState extends ConsumerState<TechFarmersScreen> {
               if (_search.trim().isEmpty) return true;
               final q = _search.toLowerCase().trim();
               return f.fullName.toLowerCase().contains(q) ||
-                  (f.rsbsaNumber ?? '').toLowerCase().contains(q) ||
+                  matchesFarmerNumber(f, q) ||
                   (f.barangay ?? '').toLowerCase().contains(q);
             }).toList();
 
@@ -110,7 +110,7 @@ class _TechFarmersScreenState extends ConsumerState<TechFarmersScreen> {
               children: [
                 TextField(
                   decoration: InputDecoration(
-                    hintText: 'Search farmer name, RSBSA, or barangay...',
+                    hintText: 'Search name, RSBSA or PROV number, barangay...',
                     prefixIcon: const Icon(Icons.search),
                     isDense: true,
                     border: OutlineInputBorder(
@@ -252,21 +252,31 @@ class _FarmerRosterCard extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        farmer.fullName,
-                        style: const TextStyle(
-                            fontWeight: FontWeight.w800, fontSize: 15),
+                      // Beside the name where there is room, under it on a
+                      // narrow phone.
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            farmer.fullName,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 15),
+                          ),
+                          StatusChip.account(farmer.verification, dense: true),
+                        ],
                       ),
+                      const SizedBox(height: 2),
                       Text(
                         'Brgy. ${farmer.barangay ?? 'not recorded'} • '
-                        '${farmer.rsbsaNumber != null ? 'RSBSA ${Rsbsa.displayLabel(farmer.rsbsaNumber!)}' : 'No RSBSA number'}',
+                        '${farmerReferenceLine(farmer)}',
                         style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant),
                       ),
                     ],
                   ),
                 ),
-                StatusChip.account(farmer.verification, dense: true),
               ],
             ),
             if (farmer.isVerified || farmer.verification ==

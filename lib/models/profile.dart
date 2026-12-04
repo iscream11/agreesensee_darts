@@ -22,12 +22,15 @@ class Profile extends Equatable {
     this.cooperativeId,
     this.avatarUrl,
     this.rsbsaNumber,
+    String? provisionalReference,
     this.verification = AccountVerification.unverified,
     this.verifiedBy,
     this.verifiedAt,
     this.defaultBagsakanId,
     this.createdAt,
-  });
+  }) : provisionalReference = rsbsaNumber == null || rsbsaNumber == ''
+            ? provisionalReference
+            : null;
 
   final String id;
   final String firstName;
@@ -52,6 +55,15 @@ class Profile extends Equatable {
   /// account belongs to a Tubungan farmer.
   final String? rsbsaNumber;
 
+  /// `PROV-000001` — AgriSense's own reference for a farmer who registered
+  /// without an RSBSA number (see `ProvisionalReference`). It is not an RSBSA
+  /// number and proves nothing about residency.
+  ///
+  /// Always null on an account that has an [rsbsaNumber]: the constructor
+  /// drops it, so recording an official number also clears the reference. The
+  /// database enforces the same rule (migration 006).
+  final String? provisionalReference;
+
   final AccountVerification verification;
 
   /// Profile id of the cooperative officer or technician who confirmed the
@@ -70,7 +82,7 @@ class Profile extends Equatable {
     var first = asStringOrNull(map['first_name']);
     var last = asStringOrNull(map['last_name']);
     if ((first == null || first.isEmpty) && (last == null || last.isEmpty)) {
-      final legacy = asString(map['full_name'], 'AgriSense User').trim();
+      final legacy = asString(map['full_name']).trim();
       final parts = legacy.split(RegExp(r'\s+'));
       if (parts.length == 1) {
         first = parts.first;
@@ -92,7 +104,10 @@ class Profile extends Equatable {
       barangay: asStringOrNull(map['barangay']),
       cooperativeId: asStringOrNull(map['cooperative_id']),
       avatarUrl: asStringOrNull(map['avatar_url']),
-      rsbsaNumber: asStringOrNull(map['rsbsa_number']),
+      // The database counts a blank number as none (migrations 004 and 006),
+      // so the app does too.
+      rsbsaNumber: _blankToNull(map['rsbsa_number']),
+      provisionalReference: asStringOrNull(map['provisional_reference']),
       verification:
           AccountVerification.fromWire(asStringOrNull(map['verification'])),
       verifiedBy: asStringOrNull(map['verified_by']),
@@ -115,6 +130,7 @@ class Profile extends Equatable {
         'cooperative_id': cooperativeId,
         'avatar_url': avatarUrl,
         'rsbsa_number': rsbsaNumber,
+        'provisional_reference': provisionalReference,
         'verification': verification.wire,
         'verified_by': verifiedBy,
         'verified_at': dateToWire(verifiedAt),
@@ -134,6 +150,7 @@ class Profile extends Equatable {
     String? cooperativeId,
     String? avatarUrl,
     String? rsbsaNumber,
+    String? provisionalReference,
     AccountVerification? verification,
     String? verifiedBy,
     DateTime? verifiedAt,
@@ -152,6 +169,7 @@ class Profile extends Equatable {
         cooperativeId: cooperativeId ?? this.cooperativeId,
         avatarUrl: avatarUrl ?? this.avatarUrl,
         rsbsaNumber: rsbsaNumber ?? this.rsbsaNumber,
+        provisionalReference: provisionalReference ?? this.provisionalReference,
         verification: verification ?? this.verification,
         verifiedBy: verifiedBy ?? this.verifiedBy,
         verifiedAt: verifiedAt ?? this.verifiedAt,
@@ -159,12 +177,21 @@ class Profile extends Equatable {
         createdAt: createdAt,
       );
 
+  static String? _blankToNull(Object? value) {
+    final s = asStringOrNull(value);
+    return s == null || s.trim().isEmpty ? null : s;
+  }
+
+  bool get hasName => '$firstName$lastName'.trim().isNotEmpty;
+
   /// Display name — "Juan Dela Cruz".
-  String get fullName =>
-      [firstName, lastName].where((p) => p.trim().isNotEmpty).join(' ').trim();
+  String get fullName => hasName
+      ? [firstName, lastName].where((p) => p.trim().isNotEmpty).join(' ').trim()
+      : 'Name not recorded';
 
   /// Formal name including the middle initial — "Dela Cruz, Juan M."
   String get formalName {
+    if (!hasName) return fullName;
     final mi = (middleName ?? '').trim().isEmpty
         ? ''
         : ' ${middleName!.trim()[0].toUpperCase()}.';
@@ -201,6 +228,7 @@ class Profile extends Equatable {
         cooperativeId,
         avatarUrl,
         rsbsaNumber,
+        provisionalReference,
         verification,
         defaultBagsakanId,
       ];

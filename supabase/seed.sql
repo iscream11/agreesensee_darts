@@ -1,9 +1,10 @@
 -- =============================================================================
 -- AgriSense — database seed (populates all portals)
 --
--- Run AFTER schema.sql in the Supabase SQL editor. Safe to re-run: the seeded
--- demo rows (fixed ids) are reset to the values and dates below; rows the app
--- created are not touched.
+-- Run AFTER schema.sql in the Supabase SQL editor (on an older database, after
+-- every script in supabase/migrations up to 006_provisional_reference.sql).
+-- Safe to re-run: the seeded demo rows (fixed ids) are reset to the values and
+-- dates below; rows the app created are not touched.
 --
 -- Uses CUSTOM AUTH (no Supabase Auth / auth.users). Login accounts are plain
 -- rows in public.profiles with password stored as plain text.
@@ -264,7 +265,8 @@ values
   ('109b0000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000005','a3000000-0000-4000-8000-000000000001','land_prep','Plowing and bed preparation',current_date - 44,'Two passes, raised beds at 1m spacing.',null,null,null,null),
   ('109b0000-0000-4000-8000-000000000002','a0000000-0000-4000-8000-000000000005','a3000000-0000-4000-8000-000000000001','planting','Direct seeding of ampalaya',current_date - 40,null,'Galaxy F1',25,'g',null),
   ('109b0000-0000-4000-8000-000000000003','a0000000-0000-4000-8000-000000000005','a3000000-0000-4000-8000-000000000001','fertilizing','Basal fertilizer application',current_date - 38,null,'Complete 14-14-14',15,'kg',520),
-  ('109b0000-0000-4000-8000-000000000004','a0000000-0000-4000-8000-000000000005','a3000000-0000-4000-8000-000000000001','pest_control','Foliar spray vs. fruit fly',current_date - 12,null,'Cypermethrin',0.25,'L',560)
+  ('109b0000-0000-4000-8000-000000000004','a0000000-0000-4000-8000-000000000005','a3000000-0000-4000-8000-000000000001','pest_control','Foliar spray vs. fruit fly',current_date - 12,null,'Cypermethrin',0.25,'L',560),
+  ('109b0000-0000-4000-8000-000000000005','a0000000-0000-4000-8000-000000000005','a3000000-0000-4000-8000-000000000001','weeding','First weeding / off-barring',current_date - 26,null,null,null,null,null)
 on conflict (id) do update
   set performed_on = excluded.performed_on,
       quantity     = excluded.quantity,
@@ -377,6 +379,12 @@ begin
     -- number; every 8th gave a number nobody has checked yet (pending); every
     -- 12th (i % 12 = 5) gave none (unverified). RSBSA numbers are in the
     -- synthetic test range 99-99-99-… (no such PSGC region), never real ones.
+    --
+    -- Members without a number get a provisional reference (PROV-000001 …) from
+    -- the same trigger and sequence as any farmer who registers without one, so
+    -- none is written here and none can clash with an account already there.
+    -- Re-running keeps the reference a member has, and issues one to a member
+    -- seeded before migration 006.
     insert into public.profiles
       (id, email, password, first_name, last_name, username, role,
        barangay, cooperative_id, rsbsa_number, verification, verified_by,
@@ -399,7 +407,10 @@ begin
        hub,
        now())
     on conflict (id) do update
-      set default_bagsakan_id = excluded.default_bagsakan_id;
+      set default_bagsakan_id   = excluded.default_bagsakan_id,
+          provisional_reference = coalesce(
+            public.profiles.provisional_reference,
+            excluded.provisional_reference);
 
     -- The whole farm (rice and other uses included); the vegetable plot is a
     -- small part of it.
@@ -592,6 +603,32 @@ from (values
 on conflict (id) do update
   set scheduled_on        = excluded.scheduled_on,
       days_after_planting = excluded.days_after_planting;
+
+-- 17b) The three operations already done, each with its logbook entry ----------
+-- As the app writes them: linked both ways, and done on the date in the logbook.
+update public.planned_activities p
+   set logbook_entry_id = l.id,
+       completed_on     = l.performed_on
+  from (values
+    ('d3000000-0000-4000-8000-000000000001'::uuid,
+     '109b0000-0000-4000-8000-000000000001'::uuid),
+    ('d3000000-0000-4000-8000-000000000002'::uuid,
+     '109b0000-0000-4000-8000-000000000003'::uuid),
+    ('d3000000-0000-4000-8000-000000000003'::uuid,
+     '109b0000-0000-4000-8000-000000000005'::uuid)
+  ) as v(planned_id, log_id)
+  join public.logbook_entries l on l.id = v.log_id
+ where p.id = v.planned_id
+   and p.status = 'done'
+   and (p.logbook_entry_id is null or p.logbook_entry_id = l.id);
+
+update public.logbook_entries l
+   set planned_activity_id = p.id
+  from public.planned_activities p
+ where p.logbook_entry_id = l.id
+   and p.id in ('d3000000-0000-4000-8000-000000000001',
+                'd3000000-0000-4000-8000-000000000002',
+                'd3000000-0000-4000-8000-000000000003');
 
 
 -- 18) Completed previous season — the supply chain ------------------------------

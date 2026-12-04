@@ -10,6 +10,7 @@ import '../../core/widgets/section_card.dart';
 import '../../models/crop_declaration.dart';
 import '../../providers/auth_controller.dart';
 import '../../providers/data_providers.dart';
+import '../shared/farm_logbook.dart';
 
 /// Cooperative account: association profile, member-supply monitoring (which
 /// crops members are growing and how much), and sign-out.
@@ -76,6 +77,18 @@ class CoopProfileScreen extends ConsumerWidget {
                     icon: Icons.warehouse,
                     color: AppColors.tertiary),
               ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            margin: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.menu_book, color: AppColors.secondary),
+              title: const Text('Members\' farm logbook'),
+              subtitle: const Text('What members have done, and when'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const FarmLogbookScreen(membersOnly: true))),
             ),
           ),
           const SizedBox(height: 16),

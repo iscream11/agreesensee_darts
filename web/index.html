@@ -41,7 +41,12 @@
     For more details:
     * https://docs.flutter.dev/platform-integration/web/initialization
   -->
-  <script src="https://github.com/corbado/flutter-passkeys/releases/download/2.4.0/bundle.js"></script>
+  <!--
+    Needed by the passkeys plugin that supabase_flutter brings in: without it the
+    plugin closes the window at start-up. Kept here, copied from the passkeys
+    2.20.0 package, so the app also starts when GitHub cannot be reached.
+  -->
+  <script src="passkeys/bundle.js"></script>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

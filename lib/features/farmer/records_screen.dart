@@ -10,6 +10,7 @@ import '../../models/calamity_report.dart';
 import '../../models/logbook_entry.dart';
 import '../../providers/app_actions.dart';
 import '../../providers/data_providers.dart';
+import '../../repositories/synced_repository.dart';
 import 'calamity_form_screen.dart';
 import 'crop_calendar_screen.dart';
 import 'logbook_form_screen.dart';
@@ -104,6 +105,9 @@ class _LogTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final crop = (ref.watch(declarationsProvider).valueOrNull ?? const [])
+        .where((d) => d.id == entry.declarationId)
+        .firstOrNull;
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: Dismissible(
@@ -119,9 +123,23 @@ class _LogTile extends ConsumerWidget {
           child: const Icon(Icons.delete, color: Colors.white),
         ),
         // Deletes the paired expense too, so the ledger never keeps a cost
-        // whose activity is gone.
-        onDismissed: (_) =>
-            ref.read(appActionsProvider).deleteActivityWithCost(entry),
+        // whose activity is gone. Done before the row goes, so that the row
+        // comes back if it cannot be deleted.
+        confirmDismiss: (_) async {
+          final messenger = ScaffoldMessenger.of(context);
+          void say(String message) =>
+              messenger.showSnackBar(SnackBar(content: Text(message)));
+          try {
+            await ref.read(appActionsProvider).deleteActivityWithCost(entry);
+            if (entry.plannedActivityId != null) {
+              say('Deleted. The calendar shows this activity as not done again.');
+            }
+            return true;
+          } on Object catch (e) {
+            say('Not deleted: ${writeErrorMessage(e)}');
+            return false;
+          }
+        },
         child: ListTile(
           leading: CircleAvatar(
             backgroundColor: AppColors.secondary.withValues(alpha: 0.12),
@@ -133,6 +151,12 @@ class _LogTile extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text('${entry.activity.label} • ${Fmt.date(entry.performedOn)}'),
+              if (crop != null)
+                Text('${crop.cropName} • ${crop.variety}',
+                    style: theme.textTheme.bodySmall),
+              if (entry.plannedActivityId != null)
+                Text('From the crop calendar',
+                    style: theme.textTheme.bodySmall),
               if (entry.inputUsed != null)
                 Text(
                   '${entry.inputUsed}'

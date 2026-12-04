@@ -124,6 +124,9 @@ create table if not exists public.profiles (
   -- Residency proof: the national farmer-registry ID, confirmed against the
   -- municipal roster by a cooperative officer or technician.
   rsbsa_number    text,
+  -- Provisional reference — not an RSBSA number. Issued by the trigger below to
+  -- a farmer registered without one; null whenever rsbsa_number is set.
+  provisional_reference text,
   verification    account_verification not null default 'unverified',
   verified_by     uuid references public.profiles(id),
   verified_at     timestamptz,
@@ -135,6 +138,24 @@ create unique index if not exists profiles_username_uidx
   on public.profiles(lower(username)) where username is not null;
 create index if not exists profiles_rsbsa_idx
   on public.profiles(rsbsa_number) where rsbsa_number is not null;
+
+-- Provisional references (PROV-000001) for farmers without an RSBSA number.
+-- Same definitions as supabase/migrations/006_provisional_reference.sql, which
+-- explains them; the trigger is in the Triggers section below.
+alter table public.profiles
+  add column if not exists provisional_reference text;
+create sequence if not exists public.provisional_reference_seq
+  as integer minvalue 1 maxvalue 999999 start with 1 no cycle;
+alter table public.profiles
+  drop constraint if exists profiles_provisional_reference_check;
+alter table public.profiles
+  add constraint profiles_provisional_reference_check check (
+    provisional_reference is null
+    or (coalesce(btrim(rsbsa_number), '') = ''
+        and provisional_reference ~ '^PROV-[0-9]{6}$')
+  );
+create unique index if not exists profiles_provisional_reference_uidx
+  on public.profiles(provisional_reference);
 
 -- Farm profiling (Phase 1) ----------------------------------------------------
 create table if not exists public.farms (
@@ -321,6 +342,12 @@ do $$ begin
     references public.planned_activities(id) on delete set null;
 exception when duplicate_object then null; end $$;
 
+-- One scheduled operation has at most one logbook entry, however many times or
+-- on however many devices it is ticked.
+create unique index if not exists logbook_planned_unique
+  on public.logbook_entries(planned_activity_id)
+  where planned_activity_id is not null;
+
 -- Completes the expenses <-> logbook_entries pair now that both tables exist.
 do $$ begin
   alter table public.expenses
@@ -431,6 +458,50 @@ drop trigger if exists decl_touch on public.crop_declarations;
 create trigger decl_touch before update on public.crop_declarations
   for each row execute function public.touch_updated_at();
 
+-- Issues a farmer registered without an RSBSA number a provisional reference,
+-- and clears it when a number is recorded (as in migration 006).
+create or replace function public.set_provisional_reference()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  if coalesce(btrim(new.rsbsa_number), '') <> '' then
+    new.provisional_reference := null;
+    return new;
+  end if;
+
+  if tg_op = 'UPDATE' then
+    if old.provisional_reference is not null then
+      new.provisional_reference := old.provisional_reference;
+      return new;
+    end if;
+    -- An older account without one stays without one, unless the update asks
+    -- for it by setting the column (the optional statement in migration 006).
+    if new.provisional_reference is null then
+      return new;
+    end if;
+  end if;
+
+  if new.role = 'farmer' then
+    new.provisional_reference :=
+      'PROV-' || lpad(nextval('public.provisional_reference_seq')::text, 6, '0');
+  else
+    new.provisional_reference := null;
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.set_provisional_reference()
+  from anon, authenticated, public;
+
+drop trigger if exists profiles_provisional_reference on public.profiles;
+create trigger profiles_provisional_reference
+  before insert or update of rsbsa_number, provisional_reference
+  on public.profiles
+  for each row execute function public.set_provisional_reference();
+
 -- =============================================================================
 -- Row Level Security — DISABLED (custom auth, thesis project)
 -- =============================================================================
@@ -462,6 +533,11 @@ alter default privileges in schema public
   grant all on tables    to anon, authenticated;
 alter default privileges in schema public
   grant all on sequences to anon, authenticated;
+
+-- Except the numbering of provisional references: only the trigger function
+-- set_provisional_reference() uses it. Must come after the grants above.
+revoke all on sequence public.provisional_reference_seq
+  from anon, authenticated, public;
 
 -- =============================================================================
 -- Seed reference crops (mirrors lib/core/constants/app_constants.dart).

@@ -181,6 +181,18 @@ void main() {
     );
   });
 
+  test('an account without a name is shown as such, not given one', () {
+    final nameless = Profile.fromMap(
+        const {'id': 'x', 'first_name': '', 'last_name': '', 'role': 'farmer'});
+    expect(nameless.fullName, 'Name not recorded');
+    expect(nameless.formalName, 'Name not recorded');
+    expect(nameless.toMap()['first_name'], isEmpty);
+    expect(
+      audit(farmers: [nameless]).issuesForFarmer('x').map((i) => i.message),
+      everyElement(startsWith('Account x ')),
+    );
+  });
+
   test('verification without evidence or without a decider is flagged', () {
     final s = audit(farmers: [
       farmer('noNumber', v: AccountVerification.verified),

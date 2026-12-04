@@ -1,5 +1,6 @@
 import '../core/cache/local_cache.dart';
 import '../core/constants/app_constants.dart';
+import '../core/utils/provisional_reference.dart';
 import '../models/bagsakan.dart';
 import '../models/calamity_report.dart';
 import '../models/cooperative.dart';
@@ -46,7 +47,7 @@ class DemoSeed {
 
   /// Bumped whenever the seeded records change, so a device holding the old
   /// demo data is reseeded instead of mixing the two.
-  static const String seededFlag = 'demo_seeded_v8';
+  static const String seededFlag = 'demo_seeded_v10';
   static const String coopId = 'coop-tubungan-vegetable';
   static const String juanId = 'demo-farmer-juan';
   static const String mariaId = 'demo-coop-maria';
@@ -339,6 +340,7 @@ class DemoSeed {
         String bagsakanId, String barangay})>{};
 
     var member = 0;
+    var membersWithoutRsbsa = 0;
     for (final (cropId, growers, plotSizes, firstHarvest, spread) in mix) {
       final crop = CropCatalog.byIdOrFirst(cropId);
       for (var n = 0; n < growers; n++) {
@@ -357,7 +359,8 @@ class DemoSeed {
         //
         // Verification is varied so the portals show every state: most were
         // verified by the technician, some gave an RSBSA number nobody has
-        // checked yet (pending), and some gave none (unverified).
+        // checked yet (pending), and some gave none (unverified, with the
+        // provisional reference a registration without a number gets).
         final fn = firstNames[member % firstNames.length];
         final ln = lastNames[member % lastNames.length];
         final hasRsbsa = member % 12 != 5;
@@ -380,6 +383,9 @@ class DemoSeed {
           rsbsaNumber: hasRsbsa
               ? '99-99-99-002-${(200000 + member).toString()}'
               : null,
+          provisionalReference: hasRsbsa
+              ? null
+              : ProvisionalReference.format(++membersWithoutRsbsa),
           verification: status,
           verifiedBy:
               status == AccountVerification.verified ? technicianId : null,
@@ -494,6 +500,7 @@ class DemoSeed {
         title: 'Plowing and bed preparation',
         performedOn: daysAgo(44),
         details: 'Two passes, raised beds at 1m spacing.',
+        plannedActivityId: 'plan-1',
       ),
       LogbookEntry(
         id: 'log-2',
@@ -606,7 +613,8 @@ class DemoSeed {
         scheduledOn: daysAgo(54),
         daysAfterPlanting: -14,
         status: PlannedActivityStatus.done,
-        completedOn: daysAgo(54),
+        logbookEntryId: 'log-1',
+        completedOn: daysAgo(44),
         createdAt: daysAgo(60),
       ),
       PlannedActivity(
@@ -622,7 +630,7 @@ class DemoSeed {
         unit: 'bags',
         status: PlannedActivityStatus.done,
         logbookEntryId: 'log-3',
-        completedOn: daysAgo(40),
+        completedOn: daysAgo(38),
         createdAt: daysAgo(60),
       ),
       PlannedActivity(

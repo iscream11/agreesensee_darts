@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/logic/registry_audit.dart';
 import '../../core/utils/formatters.dart';
-import '../../core/utils/rsbsa.dart';
 import '../../core/widgets/async_value_view.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/status_chip.dart';
@@ -15,8 +14,8 @@ import '../shared/registry_widgets.dart';
 import 'admin_farmer_detail_screen.dart';
 
 /// Farmer registry for the MAO: every farmer account, with verification
-/// status, RSBSA number, farm and planting counts read from the same records
-/// the Technician roster shows.
+/// status, RSBSA number or provisional reference, farm and planting counts read
+/// from the same records the Technician roster shows.
 class AdminFarmersScreen extends ConsumerStatefulWidget {
   const AdminFarmersScreen({super.key});
 
@@ -49,7 +48,6 @@ class _AdminFarmersScreenState extends ConsumerState<AdminFarmersScreen> {
           onRetry: () => invalidateRegistry(ref),
           data: (farmers) {
             final q = _query.trim().toLowerCase();
-            final qDigits = Rsbsa.normalize(q);
             final shown = farmers.where((f) {
               if (_verification != null && f.verification != _verification) {
                 return false;
@@ -57,8 +55,7 @@ class _AdminFarmersScreenState extends ConsumerState<AdminFarmersScreen> {
               if (_barangay != null && f.barangay != _barangay) return false;
               if (q.isEmpty) return true;
               return f.fullName.toLowerCase().contains(q) ||
-                  (qDigits.isNotEmpty &&
-                      Rsbsa.normalize(f.rsbsaNumber).contains(qDigits)) ||
+                  matchesFarmerNumber(f, q) ||
                   (f.email ?? '').toLowerCase().contains(q);
             }).toList();
 
@@ -70,7 +67,7 @@ class _AdminFarmersScreenState extends ConsumerState<AdminFarmersScreen> {
                 TextField(
                   key: const ValueKey('admin-farmer-search'),
                   decoration: const InputDecoration(
-                    hintText: 'Search name, RSBSA number, or login ID',
+                    hintText: 'Search name, RSBSA or PROV number, or login ID',
                     prefixIcon: Icon(Icons.search),
                     isDense: true,
                   ),
@@ -161,7 +158,7 @@ class _FarmerRow extends StatelessWidget {
         title: Text(farmer.formalName,
             style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Text(
-          '${farmer.rsbsaNumber != null ? 'RSBSA ${Rsbsa.displayLabel(farmer.rsbsaNumber!)}' : 'No RSBSA number'}'
+          '${farmerReferenceLine(farmer)}'
           ' • Brgy. ${farmer.barangay ?? 'not recorded'}\n'
           '$farmCount farm${farmCount == 1 ? '' : 's'} • '
           '$activePlantings active planting${activePlantings == 1 ? '' : 's'} • '

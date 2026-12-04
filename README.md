@@ -37,8 +37,9 @@ Agriculture Office of **Tubungan, Iloilo**. This repository contains the
 4. **Digital logbook & incident reporting** — `logbook_entry.dart`,
    `calamity_report.dart`. Dated agronomic events (e.g. fertilizer application)
    and high-priority calamity reports capturing **crop-loss %** and damage
-   markers to streamline subsidy verification.
-   → *Farmer ▸ Records tab.*
+   markers to streamline subsidy verification. Ticking an activity on the crop
+   calendar logs it, and the MAO and cooperatives read the same logbook.
+   → *Farmer ▸ Activity tab; MAO ▸ Logbook; Cooperative ▸ Association.*
 
 A full objective-by-objective trace lives in
 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), the analytics engines and the
@@ -97,6 +98,13 @@ window — making the recommendation and supply-chain logic visible immediately.
      — **if you have an existing database**, this migrates from Supabase Auth to
      custom auth: adds `password` column, removes `auth.users` FK, disables RLS.
      (Safe to re-run; idempotent.)
+   - [`supabase/migrations/`](supabase/migrations) — **if you have an existing
+     database**, run the files it has not had yet, in number order. This version
+     of the app needs `006_provisional_reference.sql`: without it, signing in
+     stops with a message that names the file. `007_calendar_logbook_link.sql`
+     keeps each crop calendar activity to one logbook entry. The RSBSA lookup
+     needs 004 and 005 on a new database too; see
+     [RSBSA_INTEGRATION.md](docs/RSBSA_INTEGRATION.md).
    - [`supabase/seed.sql`](supabase/seed.sql) — populates: **working login
      accounts for every role**, 50+ farmers, a realistic Ampalaya oversupply
      cluster, expenses, logbook, a calamity report, buy-back channels, 36

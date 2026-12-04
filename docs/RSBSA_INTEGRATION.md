@@ -2,7 +2,9 @@
 
 Farmers already enrolled in the RSBSA (Registry System for Basic Sectors in
 Agriculture) can look up their record by RSBSA number when they register, and
-have their name, contact number, barangay and farm details filled in.
+have their name, contact number, barangay and farm details filled in. Farmers
+without an RSBSA number can register too: they get a provisional reference,
+which is not an RSBSA number (§8).
 
 **Status: the app side is built, but there's no RSBSA data in the registry
 yet.** The lookup works once the MAO's RSBSA data has been imported into
@@ -10,7 +12,7 @@ Supabase (steps below). Until then the registration screen says the registry
 "is not connected to AgriSense yet" and farmers register manually, as before.
 
 **No real RSBSA records are included anywhere in this repository.** For
-development and testing only, it ships six *synthetic* records: fictional
+development and testing only, it ships 49 *synthetic* records: fictional
 people with numbers in the reserved `99-99-99-…` range, which no real RSBSA
 number can use. They are labelled as test data everywhere they appear, and
 release builds refuse them. See §7.
@@ -97,7 +99,12 @@ created. Values are tagged *RSBSA* (or *TEST* for a synthetic record),
 registration screen and are never saved on the device. A farmer who registers
 themselves with an RSBSA number starts as **pending verification**: a matching
 number shows that the farmer knows the number, not that they are the farmer,
-so a technician still confirms it.
+so a technician still confirms it. The number is optional: a farmer who leaves
+it blank gets a provisional reference and stays **unverified** (§8).
+
+Details copied from a record belong to that record's number. If the number is
+changed or cleared before the account is created, they are taken out of the
+form again, except for fields that were edited in the meantime.
 
 Barangays are copied only when the record's value is on the municipality's
 list. A value that is not on the list is quoted under the field ("Your RSBSA
@@ -114,12 +121,16 @@ is saved from the evidence the technician has:
 |---|---|
 | The number matched the registry, or the technician ticked that they checked it against the farmer's RSBSA ID / enrollment stub | **Verified**, with the technician as *verified by* and today as *verified on* |
 | A number was given but not checked | **Pending** |
-| No number | **Unverified** |
+| No number | **Unverified**, with a provisional reference (§8) |
 
-Nobody can mark an account verified unless it has an RSBSA number.
+Nobody can mark an account verified unless it has an RSBSA number. A provisional
+reference does not count as one.
 
 ## 5. Known limits
 
+- An RSBSA number cannot be added to an account after registration. No screen
+  does this yet, which matters most for farmers who start with a provisional
+  reference (§8).
 - The rate limit counts lookups per IP address, as reported by the Supabase
   gateway. Farmers who share a mobile carrier's IP address could hit the limit
   together on a very busy day. If that happens, raise `c_limit` in the
@@ -161,7 +172,33 @@ registration flow.
 | `99-99-99-001-000004` | Dionisio Halimbawa Jr. | Name extension; residence written "Brgy. Zone I"; parcel in Adgao |
 | `99-99-99-001-000005` | Erlinda Pagsubok | Barangay not on the municipality's list; no farm barangay |
 | `99-99-99-001-000006` | Fernando Sampol | Name only |
+| `99-99-99-001-000007` to `-000046` | 40 more farmers | Contact number, barangays and farm area all on file, except where the next table says otherwise |
 | `99-99-99-001-000099` | (none) | Deliberately absent, to test "not found" |
+| `99-99-99-002-000123` | Luzviminda Halimbawa | Duplicate: the demo account of Juan Dela Cruz has this number |
+| `99-99-99-002-200001` | Milagros Pagsubok | Duplicate: seeded member 1 has this number |
+| `99-99-99-002-200008` | Rolando Sampol | Duplicate: seeded member 8 has this number |
+
+Differences among `-000007` to `-000046`, by the last two digits:
+
+| What is different | Records |
+|---|---|
+| No middle name | The odd numbers |
+| No contact number | 08, 14, 20, 26, 32, 38, 44 |
+| No farm area | 09, 15, 21, 27, 33, 39, 45 |
+| Barangay not on the municipality's list | 11 (no farm barangay either), 29 (farm barangay not on the list either) |
+| Farm in another barangay than the residence | 17, 35 |
+| No farm barangay | 40 |
+| No barangay of residence | 42 |
+| Name extension | 14 (Sr.), 20 (III), 39 (Jr.) |
+
+The last three rows of the first table test duplicate prevention. Looking up one
+of those numbers must answer "already registered" and never show the registry
+row. They need the demo accounts, which offline demo mode and
+`supabase/seed.sql` both create.
+
+The same 49 records are in `lib/dev/synthetic_rsbsa_registry.dart` (offline) and
+`supabase/dev/rsbsa_synthetic_test_data.sql` (Supabase). Change both files
+together: `test/rsbsa_lookup_test.dart` fails if they differ.
 
 **Why these numbers can't be mistaken for real ones.** An RSBSA number begins
 with PSGC region, province and municipality codes. PSGC regions run from 01 to
@@ -179,19 +216,30 @@ with PSGC region, province and municipality codes. PSGC regions run from 01 to
 
 The local demo accounts (offline demo mode and `supabase/seed.sql`) also use
 the synthetic range, `99-99-99-002-…`, so none of them carries a real-looking
-number either.
+number either. Four of them have no RSBSA number and carry a provisional
+reference instead (§8).
 
 ### Offline demo mode (no Supabase configured)
 
-Nothing to load. In a debug or profile build, numbers `99-99-99-001-000001`
-to `-000006` are answered from `lib/dev/synthetic_rsbsa_registry.dart`. Any
-other number gets "not connected in offline demo mode". A synthetic number
-that a local account already uses gets "already registered", the same as
-the live function.
+Nothing to load. In a debug or profile build, the lookup is answered from
+`lib/dev/synthetic_rsbsa_registry.dart`:
+
+- `99-99-99-001-000001` to `-000046` find their record;
+- a synthetic number that a local account already uses gets "already
+  registered", the same as the live function;
+- any other `99-99-99` number gets "No RSBSA record found";
+- a number outside that range gets "not connected in offline demo mode".
+
+While a number is being typed, both registration forms drop down the test
+numbers that start with it and are not registered yet. This is for offline demo
+mode only. The MAO registry is never listed, so that nobody can browse other
+farmers' numbers.
 
 ### Development Supabase project
 
-1. Run migrations 004 and 005.
+1. Set up the database: `supabase/schema.sql`, `supabase/seed.sql`, then
+   migrations 004 and 005. A database created before provisional references
+   also needs 006 (§8).
 2. Open `supabase/dev/rsbsa_synthetic_test_data.sql` in the SQL Editor.
    Delete the two dashes in front of
    `set agrisense.allow_synthetic_rsbsa = 'on';` and run it. Without that
@@ -200,18 +248,68 @@ the live function.
    into a production registry.
 3. Test with a **debug** build (`flutter run`). A release build will refuse
    the numbers.
-4. Remember the throttle: 10 lookups per IP per 15 minutes.
+4. Remember the throttle: 10 lookups per IP per 15 minutes. Offline demo mode
+   has no throttle, so use it to go through many records at once.
 
 ### Removing it
 
 Run `supabase/dev/rsbsa_synthetic_test_data_remove.sql`. It deletes only
 registry rows in the `99-99-99` range or the `SYNTHETIC-TEST-DATA` batch, and
-confirms that none are left. It then **lists** (but does not delete) accounts
-holding a synthetic number:
+confirms that none are left. It deletes no account. It then **lists** the
+accounts holding a synthetic number and where each one came from:
 
-- `99-99-99-001-…` are accounts registered during testing;
-- `99-99-99-002-…` are the fictional `seed.sql` demo accounts.
+- `registered in testing`: made while trying the lookup (`99-99-99-001-…`);
+- `seeded demo account`: the fictional accounts of `seed.sql`
+  (`99-99-99-002-…`).
 
-To delete the test accounts as well, uncomment the final `delete` in that
-script. Removing it also removes their farms, declarations and reports
-through `ON DELETE CASCADE`.
+To delete the accounts registered in testing as well, uncomment the final
+`delete` in that script. It matches `99-99-99-001-…` numbers only and also
+leaves the seeded accounts out by id, so the demo members always stay. Deleting
+an account also deletes its farms, declarations and reports through
+`ON DELETE CASCADE`.
+
+Accounts with a provisional reference are neither listed nor deleted. Nothing in
+the data tells a test account from a real farmer without an RSBSA number, so
+delete those you made in testing by hand.
+
+## 8. Provisional references (farmers without an RSBSA number)
+
+A farmer who registers without an RSBSA number gets a provisional reference:
+`PROV-` and six digits, for example `PROV-000005`. The farmer and the staff can
+quote it until the Municipal Agriculture Office enrols the farmer in the RSBSA.
+
+**It is not an RSBSA number.** The app shows it as "Provisional reference — not
+an RSBSA number" and never checks or formats it as one, and `lookup_rsbsa` never
+reads it. The account stays unverified, and nobody can mark it verified.
+
+- **Where it is shown:** in the message after registration, on the farmer's
+  Account tab, and in the Technician and MAO portals. The farmer search in each
+  portal accepts it.
+- **Who gets one:** farmers. Staff and cooperative accounts do not.
+- **Where it comes from:** in Supabase, a trigger on `profiles` takes it from the
+  sequence `provisional_reference_seq`. The app does not send one, and a value
+  sent by any client is replaced. In offline demo mode it comes from a counter on
+  the device, so it is unique on that device only.
+- **What the database enforces** on `profiles.provisional_reference`: it is
+  unique, it matches `^PROV-[0-9]{6}$`, and it is empty whenever the account has
+  an RSBSA number. Once issued it does not change, and it is never issued again
+  to someone else. Gaps between references are normal.
+
+### Setting it up
+
+`supabase/schema.sql` includes it for a new database. On an existing one, run
+`supabase/migrations/006_provisional_reference.sql` **before** anyone uses this
+version of the app. The app reads the new column, so until the migration has been
+run, signing in stops with a message that names the file.
+
+Farmers who registered without a number before the migration are left as they
+are. To give them references too, run the optional statement at the end of the
+migration file once.
+
+### Not built yet
+
+**The app cannot record an RSBSA number on an account that was registered
+without one.** The database and the `Profile` model already clear the provisional
+reference when a number is recorded, but no screen or action records it. Until
+one is added, a farmer who is enrolled later keeps the provisional reference and
+stays unverified.

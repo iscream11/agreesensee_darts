@@ -4,16 +4,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/config/app_config.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/provisional_reference.dart';
+import '../../core/utils/rsbsa.dart';
 import '../../core/widgets/async_value_view.dart';
 import '../../core/widgets/metric_tile.dart';
 import '../../core/widgets/section_card.dart';
 import '../../models/farm.dart';
+import '../../models/profile.dart';
 import '../../providers/auth_controller.dart';
 import '../../providers/data_providers.dart';
 import 'farm_form_screen.dart';
 
-/// Account tab: farmer identity, farm profile (Phase 1), lifetime stats, and
-/// sign-out.
+/// Account tab: farmer identity, RSBSA number or provisional reference, farm
+/// profile (Phase 1), lifetime stats, and sign-out.
 class FarmerProfileScreen extends ConsumerWidget {
   const FarmerProfileScreen({super.key});
 
@@ -96,6 +99,11 @@ class FarmerProfileScreen extends ConsumerWidget {
           ),
           const SizedBox(height: 16),
 
+          if (profile != null) ...[
+            _RsbsaCard(profile: profile),
+            const SizedBox(height: 12),
+          ],
+
           // Contact info.
           SectionCard(
             title: 'Contact information',
@@ -160,6 +168,44 @@ class FarmerProfileScreen extends ConsumerWidget {
                   color: Theme.of(context).colorScheme.onSurfaceVariant),
             ),
           ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The farmer's RSBSA number and whether it has been verified. A farmer who
+/// registered without one finds their provisional reference here.
+class _RsbsaCard extends StatelessWidget {
+  const _RsbsaCard({required this.profile});
+  final Profile profile;
+
+  @override
+  Widget build(BuildContext context) {
+    final number = profile.rsbsaNumber;
+    final reference = profile.provisionalReference;
+    return SectionCard(
+      title: 'RSBSA registration',
+      icon: Icons.badge_outlined,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InfoRow(
+              label: 'RSBSA number',
+              value: number == null ? 'Not recorded' : Rsbsa.displayLabel(number)),
+          if (reference != null)
+            InfoRow(label: ProvisionalReference.label, value: reference),
+          InfoRow(label: 'Verification', value: profile.verification.label),
+          if (number == null) ...[
+            const SizedBox(height: 4),
+            Text(
+              'Without an RSBSA number your account stays unverified, but you '
+              'can still use AgriSense. Ask the Municipal Agriculture Office '
+              'about enrolling in the RSBSA.',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant),
+            ),
+          ],
         ],
       ),
     );

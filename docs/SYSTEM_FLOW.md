@@ -90,7 +90,8 @@ portal responsible for each step:
  8  Risk & scenario analysis           engines           best/expected/worst
  9  Harvest synchronization            engines           peaks + stagger advice
  ───────────────────── operations & governance ────────────────────────────────
- 10 Logbook + expenses                 Farmer (mobile)   logbook_entries, expenses
+ 10 Calendar ticks, logbook, expenses  Farmer (mobile)   planned_activities,
+                                                          logbook_entries, expenses
  11 Calamity report                    Farmer (mobile)   calamity_reports (submitted)
  11b Calamity verification → subsidy   Web (MAO)         → verified → endorsed
  12 Harvest + production report        Farmer (mobile)   production_reports
@@ -142,10 +143,11 @@ demo banner.
 | Recommendations | Ranked single-crop list; each card shows a composite **score badge** and four **signal bars** (suitability, season, low-saturation, profitability), rationale, net/ha & cycle length. Plus **intercropping pairs** with combined score |
 | Harvest Sync | Congestion summary; **stagger suggestions** for crowded windows (shift N days / intercrop / alternative crop); upcoming **harvest peaks** with congested flags |
 
-### 4.4 Records — `RecordsScreen` (2 tabs) — Objective 4
+### 4.4 Activity — `RecordsScreen` (3 tabs) — Objective 4
 | Tab | Functions |
 |-----|-----------|
-| Logbook | Dated agronomic entries (activity type, input used, quantity, cost); add via `LogbookFormScreen`; swipe-to-delete |
+| Calendar | Scheduled activities of each crop with a **checkbox**. Ticking asks for the date done and writes a logbook entry linked to the activity; unticking removes it. "Add details" logs the input and cost as well; "Skip" dismisses |
+| Logbook | Dated agronomic entries (activity type, crop, input used, quantity, cost), including every ticked activity; add via `LogbookFormScreen`; swipe-to-delete, which also unticks the activity |
 | Incidents | Calamity reports with **loss-meter**, affected area, est. loss value, **verification status**; report via `CalamityFormScreen` (type, date, barangay, affected crop, affected area, **loss % slider**, description) |
 
 ### 4.5 Account — `FarmerProfileScreen`
@@ -192,6 +194,7 @@ just one farmer's.
 | Cooperative profile | Name, barangay, admin, contact |
 | Stats | Members, buy-back capacity |
 | **Member supply monitoring** | Aggregates active member declarations by crop (tons + farmer count) |
+| **Members' farm logbook** | Logbook entries of the cooperative's own members: farmer, crop, activity, done date (`FarmLogbookScreen`) |
 | Sign out | Ends session |
 
 ---
@@ -207,6 +210,7 @@ the same models, repositories, and engines.
 | **Validation queue & review** | Filter declarations by status/barangay; review farm photos + data; **Approve / Verify / Request Correction / Reject** gated by role + current step; writes `reviewer_note` and a `declaration_reviews` audit row |
 | **Supply-chain governance** | Same engines as the cooperative, municipal-wide; barangay breakdown + optional choropleth map |
 | **Calamity verification** | Queue of reports; advance `verification_status` submitted → under_review → verified → **endorsed (subsidy)**; estimate subsidy from loss % × area × calibrated value |
+| **Farm logbook** | Logbook entries of all farmers: farmer, crop, activity, done date. Already in this app's MAO module: the **Logbook** tab lists the latest 1,000, and a farmer's record shows their whole logbook ([`farm_logbook.dart`](../lib/features/shared/farm_logbook.dart)). The separate web portal needs [this query](../WEB_PORTAL_DATABASE_UPDATES.md#c-libfeaturesadminlogbook_screendart) |
 | **Reference-data management** | CRUD for `crops`, `market_prices`, `demand_baselines` — the **calibration inputs** the mobile engines consume |
 | **Reports** | Production forecasts, validated-area totals, P&L roll-ups, CSV export |
 
@@ -240,7 +244,21 @@ Farmer(mobile)            Supabase              Web(MAO)
    │ status chip ◀────────│  (realtime / refresh)   │
 ```
 
-### 7.3 Calibration loop (Objectives 1 & 2)
+### 7.3 Calendar tick → logbook → MAO and cooperative
+```
+Farmer(mobile)            Supabase                    MAO / Cooperative
+   │ tick + date done ──▶ logbook_entries              │
+   │                      │  (planned_activity_id)     │
+   │                  ──▶ planned_activities           │
+   │                      │  (done, completed_on)      │
+   │ Logbook tab ◀────────┤                            │
+   │                      ├─── on opening / Refresh ──▶│ Farm logbook
+   │ untick ────────────▶ entry removed, activity pending
+```
+Both writes must reach the server. If the second fails the first is undone and
+the box goes back; with no connection nothing is written and the farmer is told.
+
+### 7.4 Calibration loop (Objectives 1 & 2)
 ```
 Web(MAO) maintains  ─▶ market_prices / demand_baselines (Supabase)
                           │

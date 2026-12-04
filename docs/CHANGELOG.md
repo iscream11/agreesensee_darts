@@ -26,16 +26,24 @@ instead of waiting to be told after the fact.
   planting date into dated `PlannedActivity` rows — generated automatically the
   moment a crop is declared.
 - Month grid with a dot per scheduled day, plus a 14-day agenda; overdue work is
-  surfaced first.
+  surfaced first. The agenda is below the month on a phone and beside it on a
+  wide screen.
 - Each item shows the recommended input and a quantity **scaled to that
   farmer's parcel**, not a per-hectare rate they have to convert.
-- `I did this` opens the log form pre-filled; `Skip` dismisses work that is no
-  longer needed.
+- **Tick an activity when it is done.** The app asks for the date, today unless
+  the farmer picks an earlier one, and writes the logbook entry: which activity,
+  for which crop, on which date. Unticking takes that entry out again. One
+  activity has one entry, however often the box is tapped.
+- `Add details` opens the log form pre-filled, for the input used and the cost;
+  `Skip` dismisses work that is no longer needed.
+- The MAO (`Logbook`, and each farmer's record) and a cooperative
+  (`Association`, its own members only) read the same entries with the farmer's
+  name. A farmer's costs are not shown there.
 - Editing a planting date reschedules pending work only — completed and skipped
   items keep their original dates. History is never rewritten under the farmer.
 
 New: `lib/core/logic/crop_calendar_engine.dart`, `lib/features/farmer/crop_calendar_screen.dart`,
-`lib/models/planned_activity.dart`
+`lib/features/shared/farm_logbook.dart`, `lib/models/planned_activity.dart`
 
 ### 1.2 One entry for an activity and what it cost *(note 1.4)*
 
@@ -293,6 +301,33 @@ In both `demo_seed.dart` and `seed.sql`, the ₱6,400 fertilizer and ₱2,100 sp
 appeared in the ledger **and** the logbook as unlinked twins — the exact fault
 sir described. Now paired.
 
+### 3.10 An activity with a cost could not be saved to Supabase
+
+The expense was written first, already naming a logbook entry that did not exist
+yet, and the database refused it (`expenses_logbook_fk`). Demo mode has no such
+check, so only a live project showed it. The expense is now written, then the
+entry, then the link.
+
+### 3.11 Changing a planting date cut finished work from its logbook entry
+
+Every activity was deleted and written again, finished ones too, and the delete
+cleared the link. Only pending activities are replaced now. Migration 007
+restores the links already lost.
+
+### 3.12 Deleting a logbook entry left its calendar activity done
+
+It goes back to not done.
+
+### 3.13 A calendar activity of a harvested crop could not be logged
+
+The form offered only standing crops, so it failed on one already harvested.
+Opened from the calendar, it now shows the crop of that activity and no longer
+asks for it. The date starts at today, also for overdue work.
+
+### 3.14 A profile without a name was shown as "AgriSense User"
+
+It now reads "Name not recorded".
+
 ---
 
 ## 4. Data
@@ -391,6 +426,10 @@ before constraints tighten.
 | `production_reports` | `sold_to_channel`, `buyer_name` |
 | `farms` | `name` made nullable (deprecated) |
 | `declaration_reviews` | Retired; status columns converted to text |
+
+[`007_calendar_logbook_link.sql`](../supabase/migrations/007_calendar_logbook_link.sql)
+adds no column. It lets a calendar activity have one logbook entry at most
+(`logbook_planned_unique`) and repairs lost links (§3.11).
 
 The `declaration_status` type is **swapped rather than extended**, because
 `ALTER TYPE … ADD VALUE` cannot be used in the same transaction that adds it and

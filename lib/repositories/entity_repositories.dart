@@ -121,6 +121,16 @@ class LogbookRepository extends SyncedRepository<LogbookEntry> {
 
   Future<List<LogbookEntry>> forFarmer(String farmerId) =>
       fetchAll(column: 'farmer_id', equals: farmerId, orderBy: 'performed_on');
+
+  /// How many entries [recent] returns at most: what Supabase sends for one
+  /// request. A single crop has up to 53 scheduled activities, so the farmers of
+  /// one municipality pass this within a season.
+  static const recentLimit = 1000;
+
+  /// The latest entries of all farmers, for the MAO and cooperative portals.
+  /// [forFarmer] gives one farmer's whole logbook.
+  Future<List<LogbookEntry>> recent() =>
+      fetchAll(orderBy: 'performed_on', limit: recentLimit);
 }
 
 /// Calamity reports (`calamity_reports` table) — incident reporting.

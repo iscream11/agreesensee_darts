@@ -89,6 +89,37 @@ final logbookProvider =
   return ref.watch(logbookRepositoryProvider).forFarmer(profile.id);
 });
 
+/// One logbook entry with the farmer and crop it belongs to. Either is null
+/// when the record it points at is missing, and is then shown as missing.
+typedef FarmLogRow = ({
+  LogbookEntry entry,
+  Profile? farmer,
+  CropDeclaration? declaration,
+});
+
+/// Logbook entries, latest first, for the MAO and cooperative portals: one
+/// farmer's whole logbook, or for null, the latest entries of all farmers. They
+/// are the same `logbook_entries` rows the farmers see.
+final farmLogProvider = FutureProvider.autoDispose
+    .family<List<FarmLogRow>, String?>((ref, farmerId) async {
+  final logbook = ref.watch(logbookRepositoryProvider);
+  final (entries, farmers, declarations) = await (
+    farmerId == null ? logbook.recent() : logbook.forFarmer(farmerId),
+    ref.watch(allFarmersProvider.future),
+    ref.watch(allDeclarationsProvider.future),
+  ).wait;
+  final farmerById = {for (final f in farmers) f.id: f};
+  final declarationById = {for (final d in declarations) d.id: d};
+  return [
+    for (final e in entries)
+      (
+        entry: e,
+        farmer: farmerById[e.farmerId],
+        declaration: declarationById[e.declarationId],
+      ),
+  ];
+});
+
 /// The farmer's calamity / incident reports.
 final calamityProvider =
     FutureProvider.autoDispose<List<CalamityReport>>((ref) async {

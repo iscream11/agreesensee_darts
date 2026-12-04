@@ -10,7 +10,9 @@ import '../../core/widgets/section_card.dart';
 import '../../models/crop_declaration.dart';
 import '../../models/planned_activity.dart';
 import '../../providers/app_actions.dart';
+import '../../providers/core_providers.dart';
 import '../../providers/data_providers.dart';
+import '../../repositories/synced_repository.dart';
 import 'logbook_form_screen.dart';
 
 /// The farmer's crop calendar: what the system says to do, and when.
@@ -18,8 +20,8 @@ import 'logbook_form_screen.dart';
 /// The logbook only ever recorded the past. The crop and planting date are
 /// already known, so the schedule of fertiliser splits, irrigation intervals,
 /// and spray windows can be derived and put in front of the farmer instead of
-/// waiting to be told after the fact. Confirming an item logs it — and captures
-/// the cost in the same step.
+/// waiting to be told after the fact. Ticking an item asks when it was done and
+/// puts it in the logbook; "Add details" logs it with the input and cost too.
 class CropCalendarScreen extends ConsumerStatefulWidget {
   const CropCalendarScreen({super.key, this.embedded = false});
 
@@ -47,6 +49,9 @@ class _CropCalendarScreenState extends ConsumerState<CropCalendarScreen> {
       },
       child: AsyncValueView(
         value: activitiesAsync,
+        // A crop has dozens of activities. Ticking one must not send the farmer
+        // back to the top of the list.
+        keepDataOnRefresh: true,
         onRetry: () => ref.invalidate(plannedActivitiesProvider),
         data: (all) {
           if (all.isEmpty) {
@@ -68,11 +73,88 @@ class _CropCalendarScreenState extends ConsumerState<CropCalendarScreen> {
 
           final pending = all.where((a) => a.isPending).toList();
           final overdue = pending.where((a) => a.isOverdue()).toList();
-          final byDay = CropCalendarEngine.groupByDay(pending);
+          final done = all.where((a) => a.isDone).toList()
+            ..sort(
+              (a, b) => (b.completedOn ?? b.scheduledOn).compareTo(
+                a.completedOn ?? a.scheduledOn,
+              ),
+            );
+          final byDay = CropCalendarEngine.groupByDay([...pending, ...done]);
           final selected = _selectedDay;
           final agenda = selected == null
               ? _upcoming(pending)
               : (byDay[_dayOf(selected)] ?? const <PlannedActivity>[]);
+
+          final month = _MonthGrid(
+            month: _month,
+            byDay: byDay,
+            selectedDay: selected,
+            onMonthChanged: (m) => setState(() {
+              _month = m;
+              _selectedDay = null;
+            }),
+            onDaySelected: (d) => setState(() {
+              _selectedDay =
+                  _selectedDay != null && _dayOf(_selectedDay!) == _dayOf(d)
+                  ? null
+                  : d;
+            }),
+          );
+          final activities = [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    selected == null
+                        ? 'Next 14 days'
+                        : 'On ${Fmt.date(selected)}',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+                if (selected != null)
+                  TextButton(
+                    onPressed: () => setState(() => _selectedDay = null),
+                    child: const Text('Clear'),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            if (agenda.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 16),
+                child: Text(
+                  selected == null
+                      ? 'Nothing scheduled in the next two weeks.'
+                      : 'Nothing scheduled on this day.',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              )
+            else
+              for (final a in agenda)
+                _ActivityTile(
+                  key: ValueKey('activity-${a.id}'),
+                  activity: a,
+                  declaration: _declarationFor(declarations, a),
+                ),
+            if (selected == null && done.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Done (${done.length})',
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              for (final a in done)
+                _ActivityTile(
+                  key: ValueKey('activity-${a.id}'),
+                  activity: a,
+                  declaration: _declarationFor(declarations, a),
+                ),
+            ],
+          ];
 
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
@@ -81,58 +163,27 @@ class _CropCalendarScreenState extends ConsumerState<CropCalendarScreen> {
                 _OverdueBanner(count: overdue.length),
                 const SizedBox(height: 12),
               ],
-              _MonthGrid(
-                month: _month,
-                byDay: byDay,
-                selectedDay: selected,
-                onMonthChanged: (m) => setState(() {
-                  _month = m;
-                  _selectedDay = null;
-                }),
-                onDaySelected: (d) => setState(() {
-                  _selectedDay =
-                      _selectedDay != null && _dayOf(_selectedDay!) == _dayOf(d)
-                      ? null
-                      : d;
-                }),
-              ),
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      selected == null
-                          ? 'Next 14 days'
-                          : 'On ${Fmt.date(selected)}',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
+              // The days are square. A month as wide as a desktop window would
+              // push the activities far out of sight.
+              if (MediaQuery.sizeOf(context).width >= 720)
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SizedBox(width: 380, child: month),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: activities,
                       ),
                     ),
-                  ),
-                  if (selected != null)
-                    TextButton(
-                      onPressed: () => setState(() => _selectedDay = null),
-                      child: const Text('Clear'),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              if (agenda.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  child: Text(
-                    selected == null
-                        ? 'Nothing scheduled in the next two weeks.'
-                        : 'Nothing scheduled on this day.',
-                    style: Theme.of(context).textTheme.bodyMedium,
-                  ),
+                  ],
                 )
-              else
-                for (final a in agenda)
-                  _ActivityTile(
-                    activity: a,
-                    declaration: _declarationFor(declarations, a),
-                  ),
+              else ...[
+                month,
+                const SizedBox(height: 16),
+                ...activities,
+              ],
             ],
           );
         },
@@ -191,7 +242,7 @@ class _OverdueBanner extends StatelessWidget {
           Expanded(
             child: Text(
               '$count scheduled ${count == 1 ? 'activity is' : 'activities are'} '
-              'past due. Confirm what you did, or skip what you no longer need.',
+              'past due. Tick what you did, or skip what you no longer need.',
               style: Theme.of(context).textTheme.bodySmall,
             ),
           ),
@@ -297,6 +348,7 @@ class _MonthGrid extends StatelessWidget {
                   selectedDay!.month == day.month &&
                   selectedDay!.day == day.day;
               final hasOverdue = items.any((a) => a.isOverdue());
+              final allDone = items.every((a) => a.isDone);
 
               return InkWell(
                 onTap: items.isEmpty ? null : () => onDaySelected(day),
@@ -334,6 +386,8 @@ class _MonthGrid extends StatelessWidget {
                                 ? Colors.white
                                 : hasOverdue
                                 ? AppColors.warning
+                                : allDone
+                                ? Theme.of(context).colorScheme.outline
                                 : AppColors.primary,
                             borderRadius: BorderRadius.circular(3),
                           ),
@@ -352,21 +406,137 @@ class _MonthGrid extends StatelessWidget {
   }
 }
 
-/// One scheduled operation, with confirm / skip actions.
-class _ActivityTile extends ConsumerWidget {
-  const _ActivityTile({required this.activity, required this.declaration});
+/// One scheduled operation: a checkbox for done, and while it is not done, the
+/// details form and skip.
+class _ActivityTile extends ConsumerStatefulWidget {
+  const _ActivityTile({
+    super.key,
+    required this.activity,
+    required this.declaration,
+  });
 
   final PlannedActivity activity;
   final CropDeclaration? declaration;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_ActivityTile> createState() => _ActivityTileState();
+}
+
+class _ActivityTileState extends ConsumerState<_ActivityTile> {
+  /// What the box shows while a change is being asked about or saved; null when
+  /// there is none. The tile cannot be used meanwhile.
+  bool? _changing;
+
+  Future<void> _onChanged(bool tick, {required bool online}) async {
+    final messenger = ScaffoldMessenger.of(context);
+    void say(String message) => messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+
+    if (!online) {
+      say(
+        'You are offline, so this cannot be saved yet. '
+        '${tick ? 'You can tick it later and still pick the day it was done.' : 'Try again when you are online.'}',
+      );
+      return;
+    }
+
+    setState(() => _changing = !tick);
+    try {
+      final save = tick ? await _askDate() : await _askRemoval();
+      if (save == null || !mounted) return;
+      setState(() => _changing = tick);
+      try {
+        say(await save());
+      } on Object catch (e) {
+        say('Not saved: ${writeErrorMessage(e)}');
+        if (mounted) setState(() => _changing = !tick);
+      }
+      if (!mounted) return;
+      // Let the reloaded calendar arrive first, so the box does not flick back.
+      try {
+        await ref.read(plannedActivitiesProvider.future);
+      } on Object {
+        // The calendar itself shows a failed load.
+      }
+    } finally {
+      if (mounted) setState(() => _changing = null);
+    }
+  }
+
+  /// Asks when the activity was done. Returns how to save the answer, which in
+  /// turn returns what to tell the farmer; null if the question was dismissed.
+  Future<Future<String> Function()?> _askDate() async {
+    final actions = ref.read(appActionsProvider);
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final doneOn = await showDatePicker(
+      context: context,
+      helpText: 'When was this done?',
+      initialDate: today,
+      firstDate: DateTime(now.year - 2),
+      lastDate: today,
+    );
+    if (doneOn == null) return null;
+    return () async =>
+        await actions.tickPlannedActivity(widget.activity, doneOn)
+        ? 'Added to the logbook'
+        : 'This activity is already in the logbook';
+  }
+
+  /// As [_askDate], for marking the activity as not done. A plain tick can be
+  /// redone with one tap, so it only asks if details or a cost would be lost.
+  Future<Future<String> Function()?> _askRemoval() async {
+    final actions = ref.read(appActionsProvider);
+    final entry = await actions.logbookEntryFor(widget.activity);
+    if (!mounted) return null;
+    final hasMore =
+        entry != null &&
+        (entry.hasCost ||
+            entry.details != null ||
+            entry.inputUsed != null ||
+            entry.quantity != null);
+    if (hasMore && !await _confirmRemoval(entry.hasCost)) return null;
+    return () async {
+      await actions.untickPlannedActivity(widget.activity);
+      return 'Removed from the logbook';
+    };
+  }
+
+  Future<bool> _confirmRemoval(bool hasCost) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Mark as not done?'),
+          content: Text(
+            'Its logbook entry and the details on it will be deleted'
+            '${hasCost ? ', and its cost will be removed from the expenses' : ''}.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Delete entry'),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
+  @override
+  Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final activity = widget.activity;
+    final declaration = widget.declaration;
+    final online = ref.watch(connectivityProvider).valueOrNull ?? true;
     final overdue = activity.isOverdue();
     final color = overdue ? AppColors.warning : AppColors.primary;
     final qty = declaration == null
         ? null
-        : activity.quantityFor(declaration!.areaHa);
+        : activity.quantityFor(declaration.areaHa);
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -377,6 +547,15 @@ class _ActivityTile extends ConsumerWidget {
           children: [
             Row(
               children: [
+                // A screen reader reads the row out with the box.
+                Checkbox(
+                  key: ValueKey('done-${activity.id}'),
+                  value: _changing ?? activity.isDone,
+                  onChanged: _changing != null
+                      ? null
+                      : (v) => _onChanged(v!, online: online),
+                ),
+                const SizedBox(width: 4),
                 CircleAvatar(
                   radius: 18,
                   backgroundColor: color.withValues(alpha: 0.12),
@@ -398,12 +577,22 @@ class _ActivityTile extends ConsumerWidget {
                         [
                           Fmt.dateShort(activity.scheduledOn),
                           if (declaration != null)
-                            '${declaration!.cropName} • ${declaration!.variety}',
+                            '${declaration.cropName} • ${declaration.variety}',
                         ].join(' • '),
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: theme.colorScheme.onSurfaceVariant,
                         ),
                       ),
+                      if (activity.isDone)
+                        Text(
+                          activity.completedOn == null
+                              ? 'Done (date not recorded)'
+                              : 'Done on ${Fmt.date(activity.completedOn)}',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: AppColors.success,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -415,7 +604,8 @@ class _ActivityTile extends ConsumerWidget {
                   ),
               ],
             ),
-            if (activity.suggestedInput != null || qty != null) ...[
+            if (!activity.isDone &&
+                (activity.suggestedInput != null || qty != null)) ...[
               const SizedBox(height: 10),
               Container(
                 padding: const EdgeInsets.symmetric(
@@ -450,38 +640,45 @@ class _ActivityTile extends ConsumerWidget {
                 ),
               ),
             ],
-            const SizedBox(height: 12),
-            // Both buttons take a flex slot. The button themes set
-            // `minimumSize: Size.fromHeight(52)` — an *infinite* minimum width
-            // — which is fine wherever the incoming maxWidth is finite, but a
-            // non-flex Row child is laid out with unbounded width. That made
-            // the Skip button assert during performLayout, and a layout that
-            // throws paints nothing: the whole Calendar tab came up blank.
-            Row(
-              children: [
-                Expanded(
-                  flex: 2,
-                  child: FilledButton.icon(
-                    onPressed: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => LogbookFormScreen(planned: activity),
-                      ),
+            if (!activity.isDone) ...[
+              const SizedBox(height: 12),
+              // Both buttons take a flex slot. The button themes set
+              // `minimumSize: Size.fromHeight(52)` — an *infinite* minimum width
+              // — which is fine wherever the incoming maxWidth is finite, but a
+              // non-flex Row child is laid out with unbounded width. That made
+              // the Skip button assert during performLayout, and a layout that
+              // throws paints nothing: the whole Calendar tab came up blank.
+              Row(
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton.tonalIcon(
+                      onPressed: _changing != null
+                          ? null
+                          : () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) =>
+                                    LogbookFormScreen(planned: activity),
+                              ),
+                            ),
+                      icon: const Icon(Icons.edit_note, size: 18),
+                      label: const Text('Add details'),
                     ),
-                    icon: const Icon(Icons.check, size: 18),
-                    label: const Text('I did this'),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: OutlinedButton(
-                    onPressed: () => ref
-                        .read(appActionsProvider)
-                        .skipPlannedActivity(activity),
-                    child: const Text('Skip'),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _changing != null
+                          ? null
+                          : () => ref
+                                .read(appActionsProvider)
+                                .skipPlannedActivity(activity),
+                      child: const Text('Skip'),
+                    ),
                   ),
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ],
         ),
       ),

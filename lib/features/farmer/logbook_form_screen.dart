@@ -14,6 +14,7 @@ import '../../models/planned_activity.dart';
 import '../../providers/app_actions.dart';
 import '../../providers/auth_controller.dart';
 import '../../providers/data_providers.dart';
+import '../../repositories/synced_repository.dart';
 
 /// Record a farm activity — and the cost it incurred, in the same entry.
 ///
@@ -67,7 +68,6 @@ class _LogbookFormScreenState extends ConsumerState<LogbookFormScreen> {
       _declarationId = p.declarationId;
       _input.text = p.suggestedInput ?? '';
       _unit.text = p.unit ?? '';
-      _date = p.scheduledOn.isAfter(DateTime.now()) ? DateTime.now() : p.scheduledOn;
     } else {
       _category = _activity.defaultExpenseCategory;
     }
@@ -100,9 +100,8 @@ class _LogbookFormScreenState extends ConsumerState<LogbookFormScreen> {
     if (profile == null) return;
     setState(() => _saving = true);
 
-    final entryId = IdGen.uuid();
     final entry = LogbookEntry(
-      id: entryId,
+      id: IdGen.uuid(),
       farmerId: profile.id,
       activity: _activity,
       title: _title.text.trim(),
@@ -126,18 +125,24 @@ class _LogbookFormScreenState extends ConsumerState<LogbookFormScreen> {
             description: _title.text.trim(),
             amount: _costValue,
             incurredOn: _date,
-            logbookEntryId: entryId,
             createdAt: DateTime.now(),
           );
 
     try {
       final actions = ref.read(appActionsProvider);
       if (_fromPlan) {
-        await actions.completePlannedActivity(
+        final added = await actions.completePlannedActivity(
           planned: widget.planned!,
           entry: entry,
           expense: expense,
         );
+        if (!added) {
+          if (mounted) {
+            Navigator.of(context).pop();
+            _toast('This activity is already in the logbook');
+          }
+          return;
+        }
       } else {
         await actions.saveActivityWithCost(entry, expense: expense);
       }
@@ -148,7 +153,7 @@ class _LogbookFormScreenState extends ConsumerState<LogbookFormScreen> {
             : 'Activity logged • ${Fmt.peso(expense.amount)} added to your P&L');
       }
     } on Object catch (e) {
-      if (mounted) _toast('Could not save: $e');
+      if (mounted) _toast('Could not save: ${writeErrorMessage(e)}');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -171,7 +176,12 @@ class _LogbookFormScreenState extends ConsumerState<LogbookFormScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             if (_fromPlan) ...[
-              _ScheduledBanner(planned: widget.planned!),
+              _ScheduledBanner(
+                planned: widget.planned!,
+                declaration: declarations
+                    .where((d) => d.id == widget.planned!.declarationId)
+                    .firstOrNull,
+              ),
               const SizedBox(height: 14),
             ],
             AppDropdown<ActivityType>(
@@ -202,7 +212,8 @@ class _LogbookFormScreenState extends ConsumerState<LogbookFormScreen> {
               onChanged: (d) => setState(() => _date = d),
             ),
             const SizedBox(height: 14),
-            if (active.isNotEmpty)
+            // A scheduled activity is always for the crop it was scheduled for.
+            if (!_fromPlan && active.isNotEmpty) ...[
               AppDropdown<String?>(
                 label: _hasCost ? 'Crop (required for costs)' : 'Crop (optional)',
                 value: _declarationId,
@@ -212,7 +223,8 @@ class _LogbookFormScreenState extends ConsumerState<LogbookFormScreen> {
                     id == null ? 'Not linked' : _labelFor(active, id),
                 onChanged: (v) => setState(() => _declarationId = v),
               ),
-            const SizedBox(height: 14),
+              const SizedBox(height: 14),
+            ],
             AppTextField(
               label: 'Input used (optional)',
               controller: _input,
@@ -385,8 +397,9 @@ class _CostBlock extends StatelessWidget {
 
 /// Context banner when confirming a system-scheduled operation.
 class _ScheduledBanner extends StatelessWidget {
-  const _ScheduledBanner({required this.planned});
+  const _ScheduledBanner({required this.planned, required this.declaration});
   final PlannedActivity planned;
+  final CropDeclaration? declaration;
 
   @override
   Widget build(BuildContext context) {
@@ -417,6 +430,9 @@ class _ScheduledBanner extends StatelessWidget {
                       : 'Scheduled for ${Fmt.date(planned.scheduledOn)}',
                   style: const TextStyle(fontWeight: FontWeight.w700),
                 ),
+                if (declaration != null)
+                  Text('${declaration!.cropName} • ${declaration!.variety}',
+                      style: theme.textTheme.bodySmall),
                 if (planned.suggestedInput != null)
                   Text('Recommended: ${planned.suggestedInput}',
                       style: theme.textTheme.bodySmall),

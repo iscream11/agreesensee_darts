@@ -73,7 +73,8 @@ void main() {
     await tester.pumpWidget(harness([activity('a', 1)]));
     await tester.pumpAndSettle();
 
-    final confirm = tester.getRect(find.widgetWithText(FilledButton, 'I did this'));
+    final confirm =
+        tester.getRect(find.widgetWithText(FilledButton, 'Add details'));
     final skip = tester.getRect(find.widgetWithText(OutlinedButton, 'Skip'));
 
     // Finite, non-zero, and genuinely on one row.

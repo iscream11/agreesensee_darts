@@ -124,7 +124,11 @@ class _FarmerVerificationActionsState
                 label: const Text('Reject'),
               ),
             if (!canVerify)
-              Text('No RSBSA number to verify against.',
+              Text(
+                  f.provisionalReference == null
+                      ? 'No RSBSA number to verify against.'
+                      : 'No RSBSA number to verify against. A provisional '
+                          'reference cannot be verified.',
                   style: Theme.of(context).textTheme.labelSmall),
           ] else if (widget.allowReopen)
             TextButton.icon(

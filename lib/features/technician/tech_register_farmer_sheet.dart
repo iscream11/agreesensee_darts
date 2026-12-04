@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/provisional_reference.dart';
 import '../../core/utils/rsbsa.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/form_fields.dart';
@@ -15,6 +16,8 @@ import '../../providers/core_providers.dart';
 import '../../providers/data_providers.dart';
 import '../../repositories/auth_repository.dart';
 import '../../repositories/rsbsa_repository.dart';
+import '../shared/record_fill.dart';
+import '../shared/rsbsa_suggestions.dart';
 import 'tech_bagsakan_screen.dart';
 import 'tech_farmer_workspace_screen.dart';
 import 'tech_harvest_interview_sheet.dart';
@@ -26,7 +29,7 @@ import 'tech_harvest_interview_sheet.dart';
 /// technician looked up, and each pre-filled field says where its value came
 /// from. Verification follows the evidence: a confirmed RSBSA number makes the
 /// account verified, an unconfirmed one leaves it pending, and no number
-/// leaves it unverified.
+/// leaves it unverified, with a provisional reference.
 Future<Profile?> showRegisterFarmerInterviewSheet(
   BuildContext context,
   WidgetRef ref,
@@ -92,6 +95,9 @@ class _RegisterFarmerInterviewSheetState
   /// The registry record the form was filled from, used to label fields.
   RsbsaRecord? _filledFrom;
 
+  /// What [_filledFrom] put in the form, so it can be taken back.
+  final _fills = RecordFills();
+
   /// Bumped whenever a lookup changes dropdown values programmatically, so the
   /// dropdowns rebuild showing the value that will actually be saved.
   int _fillGeneration = 0;
@@ -124,11 +130,32 @@ class _RegisterFarmerInterviewSheetState
     setState(() {
       _rsbsaCardChecked = false;
       if (_lookupDigits != null && Rsbsa.normalize(value) != _lookupDigits) {
-        _outcome = null;
-        _lookupDigits = null;
-        _filledFrom = null;
+        _clearLookup();
       }
     });
+  }
+
+  /// A number picked from the drop-down is searched for straight away.
+  void _pickSuggestion(String number) {
+    _rsbsa.text = number;
+    _onRsbsaChanged(number);
+    _searchRsbsa();
+  }
+
+  /// Forgets the last search and takes back the details copied from it: they
+  /// belong to that number and must not be saved under another, or under none.
+  /// Fields the technician has edited since keep what was typed.
+  void _clearLookup() {
+    final loginId = _email.text;
+    if (_fills.undo()) {
+      _fillGeneration++;
+      // Still there if a name was edited after the fill, because it was then
+      // rebuilt from both names. Rebuild it from the names that are left.
+      if (_email.text == loginId) _deriveLoginId();
+    }
+    _outcome = null;
+    _lookupDigits = null;
+    _filledFrom = null;
   }
 
   /// Looks the number up: first among AgriSense accounts (so an existing
@@ -137,7 +164,10 @@ class _RegisterFarmerInterviewSheetState
   Future<void> _searchRsbsa() async {
     FocusScope.of(context).unfocus();
     final number = _rsbsa.text;
-    final error = Validators.rsbsa(number);
+    final error = number.trim().isEmpty
+        ? 'Enter the RSBSA number to search for. If the farmer has none, leave '
+            'it blank and fill in their details.'
+        : Validators.rsbsa(number);
     if (error != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(error), backgroundColor: AppColors.danger),
@@ -147,8 +177,7 @@ class _RegisterFarmerInterviewSheetState
     final digits = Rsbsa.normalize(number);
     setState(() {
       _searching = true;
-      _outcome = null;
-      _filledFrom = null;
+      _clearLookup();
     });
 
     _TechRsbsaOutcome outcome;
@@ -167,7 +196,6 @@ class _RegisterFarmerInterviewSheetState
     } else {
       final result = await ref.read(rsbsaRepositoryProvider).lookup(number);
       outcome = _TechRsbsaOutcome.lookup(result);
-      if (result is RsbsaFound) _fillFrom(result.record);
     }
     if (!mounted) return;
     setState(() {
@@ -175,6 +203,7 @@ class _RegisterFarmerInterviewSheetState
       _outcome = outcome;
       _lookupDigits = digits;
       _rsbsa.text = Rsbsa.format(number);
+      if (outcome.result case RsbsaFound(:final record)) _fillFrom(record);
     });
     _formKey.currentState?.validate();
   }
@@ -182,20 +211,28 @@ class _RegisterFarmerInterviewSheetState
   void _fillFrom(RsbsaRecord r) {
     _filledFrom = r;
     _fillGeneration++;
-    _firstName.text = r.firstName;
-    _middleName.text = r.middleName ?? '';
-    _lastName.text = r.lastNameWithExtension;
-    _contact.text = r.contactNumber ?? '';
+    _fills.text(_firstName, r.firstName);
+    _fills.text(_middleName, r.middleName ?? '');
+    _fills.text(_lastName, r.lastNameWithExtension);
+    _fills.text(_contact, r.contactNumber ?? '');
     // Residence and parcel barangays are each filled only from their own
     // field; one that is missing or not in the municipality's list is left
     // empty for the technician to ask.
-    _barangay = RsbsaRepository.matchBarangay(r.barangay);
-    _farmBarangay = RsbsaRepository.matchBarangay(r.farmBarangay);
-    _farmArea.text = (r.farmAreaHa != null && r.farmAreaHa! > 0)
-        ? _trim(r.farmAreaHa!)
-        : '';
+    _fills.add<String?>(
+        read: () => _barangay,
+        write: (v) => _barangay = v,
+        value: RsbsaRepository.matchBarangay(r.barangay));
+    _fills.add<String?>(
+        read: () => _farmBarangay,
+        write: (v) => _farmBarangay = v,
+        value: RsbsaRepository.matchBarangay(r.farmBarangay));
+    _fills.text(
+        _farmArea,
+        (r.farmAreaHa != null && r.farmAreaHa! > 0)
+            ? _trim(r.farmAreaHa!)
+            : '');
     if (_email.text.isEmpty || _email.text.endsWith('@agrisense.ph')) {
-      _email.text = _loginEmail(r.firstName, r.lastName);
+      _fills.text(_email, _loginEmail(r.firstName, r.lastName));
     }
   }
 
@@ -216,6 +253,12 @@ class _RegisterFarmerInterviewSheetState
 
   void _onNameChanged() {
     if (_filledFrom != null) setState(() {});
+    _deriveLoginId();
+  }
+
+  /// Keeps the login ID in step with the names, unless the technician typed an
+  /// address of their own.
+  void _deriveLoginId() {
     if (_email.text.isEmpty || _email.text.endsWith('@agrisense.ph')) {
       _email.text = _loginEmail(_firstName.text, _lastName.text);
     }
@@ -285,11 +328,16 @@ class _RegisterFarmerInterviewSheetState
                   ),
           );
       if (mounted) {
+        final reference = farmer.provisionalReference;
         Navigator.of(context).pop(farmer);
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
+            // Longer with a reference: it has to be read out to the farmer.
+            duration: Duration(seconds: reference == null ? 4 : 10),
             content: Text('Registered ${farmer.fullName} — '
-                '${farmer.verification.label}.'),
+                '${farmer.verification.label}.'
+                '${reference == null ? '' : ' '
+                    '${ProvisionalReference.describe(reference)}.'}'),
           ),
         );
       }
@@ -349,9 +397,11 @@ class _RegisterFarmerInterviewSheetState
               const Icon(Icons.manage_search,
                   size: 18, color: AppColors.primary),
               const SizedBox(width: 6),
-              Text('Search RSBSA number',
-                  style: theme.textTheme.labelLarge
-                      ?.copyWith(fontWeight: FontWeight.w800)),
+              Expanded(
+                child: Text('Search RSBSA number',
+                    style: theme.textTheme.labelLarge
+                        ?.copyWith(fontWeight: FontWeight.w800)),
+              ),
             ],
           ),
           const SizedBox(height: 2),
@@ -412,6 +462,11 @@ class _RegisterFarmerInterviewSheetState
               ),
             ],
           ),
+          RsbsaSuggestions(
+            numbers:
+                ref.watch(rsbsaRepositoryProvider).suggestions(_rsbsa.text),
+            onPick: _pickSuggestion,
+          ),
           if (outcome != null) ...[
             const SizedBox(height: 10),
             if (outcome.existing != null)
@@ -455,7 +510,7 @@ class _RegisterFarmerInterviewSheetState
                 RsbsaNotFound() => _RsbsaNotice(
                     icon: Icons.search_off,
                     color: AppColors.riskModerate,
-                    title: 'No RSBSA record for $number',
+                    title: 'No RSBSA record found for $number',
                     message: 'Check the number on the farmer\'s RSBSA ID, or '
                         'fill in their details manually.',
                   ),
@@ -512,7 +567,9 @@ class _RegisterFarmerInterviewSheetState
                   AccountVerification.pending =>
                     'Will be saved as Pending verification — the RSBSA '
                         'number has not been confirmed.',
-                  _ => 'Will be saved as Unverified — no RSBSA number.',
+                  _ => 'Will be saved as Unverified — no RSBSA number. A '
+                      'provisional reference (PROV- and six digits) will be '
+                      'issued; it is not an RSBSA number.',
                 },
                 style: theme.textTheme.bodySmall,
               ),
@@ -586,6 +643,7 @@ class _RegisterFarmerInterviewSheetState
               ),
               const SizedBox(height: 10),
               AppTextField(
+                key: const ValueKey('tech-middle-name'),
                 label: 'Middle name (optional)',
                 controller: _middleName,
                 prefixIcon: Icons.person_outline,

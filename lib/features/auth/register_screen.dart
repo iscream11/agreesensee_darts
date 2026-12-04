@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/utils/provisional_reference.dart';
 import '../../core/utils/rsbsa.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/form_fields.dart';
@@ -15,6 +16,8 @@ import '../../providers/core_providers.dart';
 import '../../providers/data_providers.dart';
 import '../../repositories/auth_repository.dart';
 import '../../repositories/rsbsa_repository.dart';
+import '../shared/record_fill.dart';
+import '../shared/rsbsa_suggestions.dart';
 import 'post_signup_advisory_screen.dart';
 
 /// New-account registration.
@@ -28,6 +31,10 @@ import 'post_signup_advisory_screen.dart';
 /// up by number and have the form pre-filled. Pre-filled values stay editable,
 /// gaps are flagged for the farmer to complete, and every farmer reviews and
 /// confirms their details before the account is created.
+///
+/// A farmer without an RSBSA number leaves it blank. The account stays
+/// unverified and gets a provisional reference, shown after registration and on
+/// the Account tab.
 class RegisterScreen extends ConsumerStatefulWidget {
   const RegisterScreen({super.key});
 
@@ -69,6 +76,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   /// memory for this screen, to label pre-filled fields and the review.
   RsbsaRecord? _applied;
 
+  /// What [_applied] put in the form, so it can be taken back.
+  final _fills = RecordFills();
+
   bool get _isFarmer => _role == UserRole.farmer;
 
   @override
@@ -89,30 +99,48 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   // ── RSBSA lookup ─────────────────────────────────────────────────────────
 
   void _onRsbsaChanged(String value) {
-    // A result (and any record applied from it) belongs to one exact number.
-    // Once the number changes it no longer applies, so drop it rather than
-    // leave another number's details on screen.
-    if (_lookupDigits != null && Rsbsa.normalize(value) != _lookupDigits) {
-      setState(() {
-        _lookup = null;
-        _lookupDigits = null;
-        _applied = null;
-      });
-    }
+    // Always rebuilt: what the form says about verification depends on whether
+    // there is a number.
+    setState(() {
+      // A result (and any record applied from it) belongs to one exact number.
+      // Once the number changes it no longer applies, so drop it rather than
+      // leave another number's details on screen.
+      if (_lookupDigits != null && Rsbsa.normalize(value) != _lookupDigits) {
+        _clearLookup();
+      }
+    });
+  }
+
+  /// A number picked from the drop-down is searched for straight away.
+  void _pickSuggestion(String number) {
+    _rsbsa.text = number;
+    _onRsbsaChanged(number);
+    _searchRsbsa();
+  }
+
+  /// Forgets the last lookup and takes back the details copied from it. Fields
+  /// the farmer has edited since keep what they typed.
+  void _clearLookup() {
+    _fills.undo();
+    _lookup = null;
+    _lookupDigits = null;
+    _applied = null;
   }
 
   Future<void> _searchRsbsa() async {
     FocusScope.of(context).unfocus();
     final number = _rsbsa.text;
-    final error = Validators.rsbsa(number);
+    final error = number.trim().isEmpty
+        ? 'Enter the RSBSA number to search for. If you do not have one, '
+            'leave it blank and fill in your details below.'
+        : Validators.rsbsa(number);
     if (error != null) {
       _showError(error);
       return;
     }
     setState(() {
       _searching = true;
-      _lookup = null;
-      _applied = null;
+      _clearLookup();
     });
     final result = await ref.read(rsbsaRepositoryProvider).lookup(number);
     if (!mounted) return;
@@ -132,19 +160,27 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   void _applyRecord(RsbsaRecord r) {
     setState(() {
       _applied = r;
-      _firstName.text = r.firstName;
-      _middleName.text = r.middleName ?? _middleName.text;
-      _lastName.text = r.lastNameWithExtension;
-      if (r.contactNumber != null) _contact.text = r.contactNumber!;
+      _fills.text(_firstName, r.firstName);
+      if (r.middleName != null) _fills.text(_middleName, r.middleName!);
+      _fills.text(_lastName, r.lastNameWithExtension);
+      if (r.contactNumber != null) _fills.text(_contact, r.contactNumber!);
       // A barangay is copied only when the record's value is one of this
       // municipality's barangays. The farm location comes from the record's
       // own farm-parcel barangay — never from the residence.
       final brgy = RsbsaRepository.matchBarangay(r.barangay);
-      if (brgy != null) _barangay = brgy;
+      if (brgy != null) {
+        _fills.add<String?>(
+            read: () => _barangay, write: (v) => _barangay = v, value: brgy);
+      }
       final farmBrgy = RsbsaRepository.matchBarangay(r.farmBarangay);
-      if (farmBrgy != null) _farmBarangay = farmBrgy;
+      if (farmBrgy != null) {
+        _fills.add<String?>(
+            read: () => _farmBarangay,
+            write: (v) => _farmBarangay = v,
+            value: farmBrgy);
+      }
       if (r.farmAreaHa != null && r.farmAreaHa! > 0) {
-        _farmArea.text = _trimNum(r.farmAreaHa!);
+        _fills.text(_farmArea, _trimNum(r.farmAreaHa!));
       }
     });
     ScaffoldMessenger.of(context).showSnackBar(
@@ -159,15 +195,12 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
   }
 
   void _rejectRecord() {
-    setState(() {
-      _lookup = null;
-      _lookupDigits = null;
-      _applied = null;
-    });
+    setState(_clearLookup);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
-        content: Text('Record not used. Check the number on your RSBSA card, '
-            'or fill in your details below.'),
+        content: Text('Record not used. Check the number on your RSBSA card. '
+            'If you do not have one, clear the number. Then fill in your '
+            'details below.'),
       ),
     );
   }
@@ -227,13 +260,16 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       if (confirmed != true || !mounted) return;
     }
     setState(() => _submitting = true);
+    // Held before the request: the router replaces this screen once the account
+    // exists, and what is said about it must still be shown.
+    final messenger = ScaffoldMessenger.of(context);
     try {
       // Membership is whatever was picked on the form. An account is never
       // attached to a cooperative the person did not choose.
       final cooperativeId = _cooperativeId;
       final barangay = _barangay!;
 
-      await ref.read(authControllerProvider.notifier).signUp(
+      final profile = await ref.read(authControllerProvider.notifier).signUp(
             email: _email.text.trim(),
             password: _password.text,
             firstName: _firstName.text.trim(),
@@ -253,6 +289,18 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
             farmBarangay: _isFarmer && _farmAreaValue != null ? _farmBarangay : null,
           );
 
+      final reference = profile.provisionalReference;
+      if (reference != null) {
+        messenger.showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 10),
+            content: Text('Account created. '
+                '${ProvisionalReference.describe(reference)}. You can find it '
+                'again in your Account tab.'),
+          ),
+        );
+      }
+
       // Land farmers on advice for their barangay rather than an empty
       // dashboard — the first thing they need is what is worth planting.
       if (mounted && _isFarmer) {
@@ -263,13 +311,15 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
         );
       }
     } on AuthFailure catch (e) {
-      _showError(e.message);
+      messenger.showSnackBar(_errorBar(e.message));
     } on Object catch (e) {
-      _showError('Registration failed: $e');
+      messenger.showSnackBar(_errorBar('Registration failed: $e'));
     } finally {
       if (mounted) setState(() => _submitting = false);
     }
   }
+
+  bool get _hasRsbsa => _rsbsa.text.trim().isNotEmpty;
 
   double? get _farmAreaValue {
     final v = double.tryParse(_farmArea.text.replaceAll(',', '').trim());
@@ -278,10 +328,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
 
   void _showError(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: AppColors.danger),
-    );
+    ScaffoldMessenger.of(context).showSnackBar(_errorBar(message));
   }
+
+  static SnackBar _errorBar(String message) =>
+      SnackBar(content: Text(message), backgroundColor: AppColors.danger);
 
   /// Final review before the account is created. Shows every detail that will
   /// be saved and, when an RSBSA record was used, which values came from it,
@@ -290,7 +341,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     final r = _applied;
     final middle = _middleName.text.trim();
     final rows = <_ReviewRow>[
-      _ReviewRow('RSBSA number', Rsbsa.format(_rsbsa.text), r?.rsbsaNumber),
+      _ReviewRow(
+        'RSBSA number',
+        _hasRsbsa
+            ? Rsbsa.format(_rsbsa.text)
+            : 'None. You will get a provisional reference, which is not an '
+                'RSBSA number.',
+        r?.rsbsaNumber,
+      ),
       _ReviewRow('First name', _firstName.text.trim(), r?.firstName),
       _ReviewRow('Middle name', middle.isEmpty ? '—' : middle, r?.middleName),
       _ReviewRow('Last name', _lastName.text.trim(), r?.lastNameWithExtension),
@@ -436,7 +494,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
       children: [
         Text(
           'Already enrolled in the RSBSA? Search your number to fill in this '
-          'form from the Municipal Agriculture Office registry.',
+          'form from the Municipal Agriculture Office registry. If you do not '
+          'have a number, leave it blank.',
           style: theme.textTheme.bodySmall
               ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
         ),
@@ -446,7 +505,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           children: [
             Expanded(
               child: AppTextField(
-                label: 'RSBSA number',
+                key: const ValueKey('reg-rsbsa-field'),
+                label: 'RSBSA number (if you have one)',
                 controller: _rsbsa,
                 prefixIcon: Icons.badge_outlined,
                 hint: 'RR-PP-MM-BBB-SSSSSS',
@@ -457,7 +517,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 ],
                 onChanged: _onRsbsaChanged,
                 validator: (v) {
-                  final format = Validators.rsbsa(v);
+                  final format = Validators.rsbsa(v, optional: true);
                   if (format != null) return format;
                   final sameNumber = Rsbsa.normalize(v) == _lookupDigits;
                   if (sameNumber && _lookup is RsbsaAlreadyRegistered) {
@@ -473,6 +533,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               // Align with the text field rather than its label.
               padding: const EdgeInsets.only(bottom: 4),
               child: FilledButton.tonalIcon(
+                key: const ValueKey('reg-rsbsa-search'),
                 style: FilledButton.styleFrom(minimumSize: const Size(0, 52)),
                 onPressed: _searching ? null : _searchRsbsa,
                 icon: _searching
@@ -485,6 +546,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
               ),
             ),
           ],
+        ),
+        RsbsaSuggestions(
+          numbers: ref.watch(rsbsaRepositoryProvider).suggestions(_rsbsa.text),
+          onPick: _pickSuggestion,
         ),
         if (result != null) ...[
           const SizedBox(height: 12),
@@ -573,6 +638,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     const SizedBox(height: 18),
                     _SectionLabel('Your name'),
                     AppTextField(
+                      key: const ValueKey('reg-first-name'),
                       label: 'First name',
                       controller: _firstName,
                       prefixIcon: Icons.person_outline,
@@ -585,6 +651,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     ),
                     const SizedBox(height: 14),
                     AppTextField(
+                      key: const ValueKey('reg-middle-name'),
                       label: 'Middle name (optional)',
                       controller: _middleName,
                       prefixIcon: Icons.person_outline,
@@ -597,6 +664,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     ),
                     const SizedBox(height: 14),
                     AppTextField(
+                      key: const ValueKey('reg-last-name'),
                       label: 'Last name',
                       controller: _lastName,
                       prefixIcon: Icons.badge_outlined,
@@ -610,6 +678,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     const SizedBox(height: 20),
                     _SectionLabel('Account details'),
                     AppTextField(
+                      key: const ValueKey('reg-username'),
                       label: 'Username',
                       controller: _username,
                       prefixIcon: Icons.alternate_email,
@@ -619,6 +688,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     ),
                     const SizedBox(height: 14),
                     AppTextField(
+                      key: const ValueKey('reg-email'),
                       label: 'Email',
                       controller: _email,
                       prefixIcon: Icons.email_outlined,
@@ -628,6 +698,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     ),
                     const SizedBox(height: 14),
                     AppTextField(
+                      key: const ValueKey('reg-contact'),
                       label: 'Contact number',
                       controller: _contact,
                       prefixIcon: Icons.phone_outlined,
@@ -661,10 +732,11 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     _buildCooperativePicker(context),
                     if (_isFarmer) ...[
                       const SizedBox(height: 10),
-                      const _VerificationNotice(),
+                      _VerificationNotice(hasNumber: _hasRsbsa),
                       const SizedBox(height: 20),
                       _SectionLabel('Farm details (optional)'),
                       AppTextField(
+                        key: const ValueKey('reg-farm-area'),
                         label: 'Total farm area (ha)',
                         controller: _farmArea,
                         prefixIcon: Icons.crop_landscape,
@@ -710,6 +782,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     const SizedBox(height: 20),
                     _SectionLabel('Password'),
                     AppTextField(
+                      key: const ValueKey('reg-password'),
                       label: 'Password',
                       controller: _password,
                       prefixIcon: Icons.lock_outline,
@@ -719,6 +792,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     ),
                     const SizedBox(height: 14),
                     AppTextField(
+                      key: const ValueKey('reg-confirm-password'),
                       label: 'Confirm password',
                       controller: _confirmPassword,
                       prefixIcon: Icons.lock_reset_outlined,
@@ -729,6 +803,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     ),
                     const SizedBox(height: 24),
                     FilledButton(
+                      key: const ValueKey('reg-submit'),
                       onPressed: _submitting ? null : _submit,
                       child: _submitting
                           ? const SizedBox(
@@ -1056,8 +1131,11 @@ class _SectionLabel extends StatelessWidget {
 
 /// Sets the expectation that residency is confirmed by someone else — the
 /// account is usable immediately, but carries an unverified badge until then.
+/// Without an RSBSA number there is nothing to confirm, and it says so.
 class _VerificationNotice extends StatelessWidget {
-  const _VerificationNotice();
+  const _VerificationNotice({required this.hasNumber});
+
+  final bool hasNumber;
 
   @override
   Widget build(BuildContext context) {
@@ -1077,9 +1155,15 @@ class _VerificationNotice extends StatelessWidget {
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Your cooperative or barangay technician will confirm this '
-              'number against the municipal registry. You can use AgriSense '
-              'right away — your profile shows as verified once confirmed.',
+              hasNumber
+                  ? 'Your cooperative or barangay technician will confirm this '
+                      'number against the municipal registry. You can use '
+                      'AgriSense right away — your profile shows as verified '
+                      'once confirmed.'
+                  : 'Without an RSBSA number your account stays unverified, '
+                      'but you can use AgriSense right away. You will get a '
+                      'provisional reference (PROV- and six digits). It is not '
+                      'an RSBSA number.',
               style: theme.textTheme.bodySmall,
             ),
           ),

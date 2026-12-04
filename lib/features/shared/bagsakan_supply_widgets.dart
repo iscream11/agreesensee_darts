@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/logic/saturation_engine.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
-import '../../core/utils/rsbsa.dart';
 import '../../core/widgets/async_value_view.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/metric_tile.dart';
@@ -691,12 +690,10 @@ class _CropBreakdown extends StatelessWidget {
 String _area(double ha) =>
     '${Fmt.area(ha)} (${Fmt.integer((ha * 10000).round())} m²)';
 
-String _rsbsaLine(Profile? farmer) {
-  final number = farmer?.rsbsaNumber;
-  return number == null || number.isEmpty
-      ? 'RSBSA number not on record'
-      : 'RSBSA ${Rsbsa.displayLabel(number)} • ${farmer!.verification.label}';
-}
+String _rsbsaLine(Profile? farmer) => farmer == null ||
+        (farmer.rsbsaNumber == null && farmer.provisionalReference == null)
+    ? 'RSBSA number not on record'
+    : '${farmerReferenceLine(farmer)} • ${farmer.verification.label}';
 
 class _SectionLabel extends StatelessWidget {
   const _SectionLabel(this.text);

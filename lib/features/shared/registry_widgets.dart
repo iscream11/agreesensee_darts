@@ -4,13 +4,43 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/logic/registry_audit.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/provisional_reference.dart';
+import '../../core/utils/rsbsa.dart';
 import '../../core/widgets/async_value_view.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/metric_tile.dart';
 import '../../core/widgets/section_card.dart';
 import '../../models/enums.dart';
+import '../../models/profile.dart';
 import '../../providers/core_providers.dart';
 import '../../providers/data_providers.dart';
+
+/// How a farmer's account is identified in a list or banner: the RSBSA number,
+/// else the provisional reference labelled as what it is, else neither.
+String farmerReferenceLine(Profile farmer) {
+  final number = farmer.rsbsaNumber;
+  if (number != null) return 'RSBSA ${Rsbsa.displayLabel(number)}';
+  final reference = farmer.provisionalReference;
+  return reference == null
+      ? 'No RSBSA number'
+      : ProvisionalReference.describe(reference);
+}
+
+/// Whether a roster search for [query] finds [farmer] by number or reference.
+///
+/// RSBSA numbers are compared on digits, so dashes and spaces do not matter,
+/// but only when the query is a number: "PROV-000001" must not bring up
+/// everyone with 000001 in their RSBSA number. A provisional reference is
+/// compared as text.
+bool matchesFarmerNumber(Profile farmer, String query) {
+  final q = query.trim().toUpperCase();
+  if (q.isEmpty) return false;
+  if ((farmer.provisionalReference ?? '').contains(q)) return true;
+  if (!RegExp(r'^[0-9\-\s]+$').hasMatch(q)) return false;
+  final digits = Rsbsa.normalize(q);
+  return digits.isNotEmpty &&
+      Rsbsa.normalize(farmer.rsbsaNumber).contains(digits);
+}
 
 /// Registry KPIs rendered identically in the Technician dashboard and the
 /// MAO/Admin overview. Every figure is a count or sum of records returned by
@@ -280,4 +310,5 @@ void invalidateRegistry(WidgetRef ref) {
   ref.invalidate(allDeclarationsProvider);
   ref.invalidate(allProductionReportsProvider);
   ref.invalidate(bagsakansProvider);
+  ref.invalidate(farmLogProvider);
 }

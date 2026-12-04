@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
+import '../../core/utils/provisional_reference.dart';
 import '../../core/utils/rsbsa.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/metric_tile.dart';
@@ -15,6 +16,7 @@ import '../../models/production_report.dart';
 import '../../models/profile.dart';
 import '../../providers/data_providers.dart';
 import '../farmer/declaration_detail_screen.dart';
+import '../shared/farm_logbook.dart';
 import '../shared/farmer_verification_actions.dart';
 import '../shared/registry_widgets.dart';
 
@@ -24,8 +26,8 @@ const notRecorded = 'Not recorded';
 
 /// Everything on record for one farmer, as the MAO sees it: account and
 /// verification (with who verified and when), farms, crop declarations (with
-/// who encoded each), harvest reports, the farmer's totals, and any integrity
-/// findings that concern them.
+/// who encoded each), harvest reports, the farmer's totals, any integrity
+/// findings that concern them, and their logbook.
 class AdminFarmerDetailScreen extends ConsumerWidget {
   const AdminFarmerDetailScreen({super.key, required this.farmerId});
 
@@ -112,6 +114,10 @@ class AdminFarmerDetailScreen extends ConsumerWidget {
                           : Rsbsa.isSyntheticTest(f.rsbsaNumber)
                               ? '${f.rsbsaNumber} (synthetic test number)'
                               : f.rsbsaNumber!),
+                  if (f.provisionalReference != null)
+                    InfoRow(
+                        label: ProvisionalReference.label,
+                        value: f.provisionalReference!),
                   InfoRow(
                       label: 'Barangay', value: f.barangay ?? notRecorded),
                   InfoRow(
@@ -287,6 +293,13 @@ class AdminFarmerDetailScreen extends ConsumerWidget {
                           ),
                       ],
                     ),
+            ),
+            // Last, because it is the longest.
+            const SizedBox(height: 12),
+            SectionCard(
+              title: 'Farm logbook',
+              icon: Icons.menu_book_outlined,
+              child: FarmerLogSection(farmerId: farmerId),
             ),
           ],
         ),

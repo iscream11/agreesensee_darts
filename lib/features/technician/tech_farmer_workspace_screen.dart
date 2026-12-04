@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
-import '../../core/utils/rsbsa.dart';
 import '../../models/profile.dart';
 import '../../providers/auth_controller.dart';
 import '../farmer/advisory_screen.dart';
@@ -10,6 +9,7 @@ import '../farmer/dashboard_screen.dart';
 import '../farmer/declarations_screen.dart';
 import '../farmer/profile_screen.dart';
 import '../farmer/records_screen.dart';
+import '../shared/registry_widgets.dart';
 
 /// Opens the full Farmer portal for [farmer], operated by the signed-in
 /// Technician / MAO / BAW.
@@ -156,9 +156,9 @@ class _ActingBanner extends StatelessWidget {
                     ),
                     Text(
                       'Brgy. ${farmer.barangay ?? '—'}'
-                      '${farmer.rsbsaNumber != null ? ' • RSBSA ${Rsbsa.displayLabel(farmer.rsbsaNumber!)}' : ''}'
+                      ' • ${farmerReferenceLine(farmer)}'
                       ' • Changes are saved to this farmer\'s records',
-                      maxLines: 1,
+                      maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         color: Colors.white.withValues(alpha: 0.85),

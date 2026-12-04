@@ -43,6 +43,8 @@ All existing core **table names** in the Web Portal match the Supabase database,
 | `public.calamity_reports` | Yes | **Table name matches**, but Web Portal checks legacy status strings (`approved`/`validated`/`rejected`) instead of `verification_status` enum values (see Section 3). |
 | `public.market_prices` | Yes | **Matches.** (`id`, `crop_id`, `price_per_kg`, `recorded_on`, `market`). |
 | `public.demand_baselines` | Yes | **Matches.** (`crop_id`, `annual_demand_tons`, `updated_at`). |
+| **`public.logbook_entries`** | **No** | **Needs to be added to the Web Portal's logbook.** What farmers did, including every activity they tick on their crop calendar (see Section 3.C). |
+| `public.planned_activities` | No | Optional. The crop calendar itself: `status` (`pending`/`done`/`skipped`), `scheduled_on`, `completed_on`, `logbook_entry_id`. |
 | **`public.bagsakans`** | **NEW** | **Needs to be added to Web Portal.** Stores trading posts registered by Technicians/MAO and per-crop 90-day demand (`crop_demand_tons` JSONB). |
 | **`public.demand_signals`** | **NEW** | **Optional for Web Portal.** Stores time-bounded crop demand commitments declared by cooperatives. |
 | **`public.barangay_assignments`** | **NEW** | **Optional for Web Portal.** Stores Technician / BAW coverage per barangay. |
@@ -154,6 +156,26 @@ All existing core **table names** in the Web Portal match the Supabase database,
        return AppColors.warning;
      }
      ```
+
+3. **Show the activities farmers log (`public.logbook_entries`):**
+   * This screen reads declarations, harvests, and calamities, so an activity a farmer ticks on the mobile crop calendar does not appear here yet. Each tick is one row in `logbook_entries`:
+     ```dart
+     final entries = await supabase
+         .from('logbook_entries')
+         .select(
+           'id, activity, title, performed_on, input_used, quantity, unit, details, planned_activity_id, '
+           'farmer:profiles!logbook_entries_farmer_id_fkey(id, first_name, last_name, barangay), '
+           'declaration:crop_declarations!logbook_entries_declaration_id_fkey(id, crop_id, variety)'
+         )
+         .order('performed_on', ascending: false)
+         .limit(1000);
+     ```
+   * Keep the names after `!`. They say which foreign key to follow, as in Section 1.
+   * `performed_on` is the date the farmer says it was done. `planned_activity_id` is set when the entry came from the crop calendar.
+   * `declaration`, `input_used`, `quantity`, `unit`, and `details` can be null. A plain tick records no input, so show those as "Not recorded".
+   * When a farmer unticks an activity its row is deleted, so read the table again instead of keeping a copy.
+   * The mobile app does not show a farmer's costs to the MAO, so `cost` and `expense_id` are left out of the query.
+   * Not tried in the Web Portal itself: its code is not in this repository.
 
 ---
 

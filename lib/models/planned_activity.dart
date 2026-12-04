@@ -89,11 +89,14 @@ class PlannedActivity extends Equatable {
         'created_at': dateToWire(createdAt),
       };
 
+  /// [clearCompletion] drops [logbookEntryId] and [completedOn], which passing
+  /// null through the `??` fallbacks below cannot do.
   PlannedActivity copyWith({
     PlannedActivityStatus? status,
     String? logbookEntryId,
     DateTime? completedOn,
     DateTime? scheduledOn,
+    bool clearCompletion = false,
   }) =>
       PlannedActivity(
         id: id,
@@ -107,12 +110,15 @@ class PlannedActivity extends Equatable {
         suggestedQtyPerHa: suggestedQtyPerHa,
         unit: unit,
         status: status ?? this.status,
-        logbookEntryId: logbookEntryId ?? this.logbookEntryId,
-        completedOn: completedOn ?? this.completedOn,
+        logbookEntryId:
+            clearCompletion ? null : (logbookEntryId ?? this.logbookEntryId),
+        completedOn:
+            clearCompletion ? null : (completedOn ?? this.completedOn),
         createdAt: createdAt,
       );
 
   bool get isPending => status == PlannedActivityStatus.pending;
+  bool get isDone => status == PlannedActivityStatus.done;
 
   /// Scheduled before today and still not acted on.
   bool isOverdue([DateTime? now]) {
@@ -141,5 +147,6 @@ class PlannedActivity extends Equatable {
         daysAfterPlanting,
         status,
         logbookEntryId,
+        completedOn,
       ];
 }

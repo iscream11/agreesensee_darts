@@ -59,8 +59,7 @@ class RsbsaRepository {
         'The MAO RSBSA registry is not connected in offline demo mode. '
         'Please fill in the details below.'
         '${Rsbsa.syntheticAllowed ? ' (For testing, synthetic numbers '
-            '${Rsbsa.syntheticPrefixDashed}-001-000001 to -000006 can be '
-            'looked up.)' : ''}',
+            '${SyntheticRsbsaRegistry.registrableRange} can be looked up.)' : ''}',
       );
     }
 
@@ -113,6 +112,27 @@ class RsbsaRepository {
         'again, or continue by filling in your details below.',
       );
     }
+  }
+
+  /// Test numbers that start with the digits typed so far and that no account
+  /// uses yet, for the drop-down under the search field.
+  ///
+  /// Offline demo mode only. The MAO registry is never listed: it answers for
+  /// one complete number at a time, so nobody can browse other farmers' numbers.
+  List<String> suggestions(String typed) {
+    if (client != null || !Rsbsa.syntheticAllowed) return const [];
+    final digits = Rsbsa.normalize(typed);
+    if (digits.isEmpty || digits.length >= Rsbsa.digitCount) return const [];
+    final taken = {
+      for (final p in cache?.readList('profiles') ?? const [])
+        Rsbsa.normalize(p['rsbsa_number'] as String?),
+    };
+    return [
+      for (final r in SyntheticRsbsaRegistry.records)
+        if (Rsbsa.normalize(r.rsbsaNumber).startsWith(digits) &&
+            !taken.contains(Rsbsa.normalize(r.rsbsaNumber)))
+          r.rsbsaNumber,
+    ];
   }
 
   /// Demo-mode lookup against the synthetic test registry, applying the same

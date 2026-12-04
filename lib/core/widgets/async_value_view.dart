@@ -12,6 +12,7 @@ class AsyncValueView<T> extends StatelessWidget {
     required this.data,
     this.onRetry,
     this.loading,
+    this.keepDataOnRefresh = false,
   });
 
   final AsyncValue<T> value;
@@ -19,10 +20,14 @@ class AsyncValueView<T> extends StatelessWidget {
   final VoidCallback? onRetry;
   final Widget? loading;
 
+  /// Keeps showing the last data while it is loaded again, so that a list stays
+  /// where it was scrolled to. Otherwise [loading] takes its place.
+  final bool keepDataOnRefresh;
+
   @override
   Widget build(BuildContext context) {
     return value.when(
-      skipLoadingOnRefresh: false,
+      skipLoadingOnRefresh: keepDataOnRefresh,
       data: data,
       loading: () =>
           loading ?? const Center(child: CircularProgressIndicator()),

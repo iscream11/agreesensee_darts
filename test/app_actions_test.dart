@@ -371,8 +371,10 @@ void main() {
         defaultBagsakanId: 'bag-2',
         lastHarvest: LastHarvestInput(
           cropId: 'okra',
-          areaHa: 0.5,
-          yieldKg: 3500,
+          // A smallholder's plot. A tonne or more from one crop would be
+          // flagged by the record checks asserted at the end.
+          areaHa: 0.05,
+          yieldKg: 350,
           pricePerKg: 36,
           harvestedOn: harvestedOn,
           channel: SalesChannel.bagsakan,
@@ -427,7 +429,7 @@ void main() {
       final summaries =
           await container.read(bagsakanSaturationProvider.future);
       final hubOne = summaries.singleWhere((s) => s.bagsakan.id == 'bag-1');
-      expect(hubOne.forCrop('okra')!.deliveredSupplyTons, closeTo(3.5, 1e-6));
+      expect(hubOne.forCrop('okra')!.deliveredSupplyTons, closeTo(0.35, 1e-6));
 
       // The shared summary behind both the Technician dashboard and the MAO
       // overview counts exactly these records and finds nothing wrong with
@@ -441,7 +443,7 @@ void main() {
       expect(summary.declarationCount, 1);
       expect(summary.declarationsEncodedByStaff, 1);
       expect(summary.harvestReportCount, 1);
-      expect(summary.harvestedKg, closeTo(3500, 1e-9));
+      expect(summary.harvestedKg, closeTo(350, 1e-9));
       expect(summary.harvestReportsByStaff, 1);
       expect(summary.bagsakanDeliveryCount, 1);
       expect(summary.issuesForFarmer(farmer.id), isEmpty);
@@ -473,12 +475,19 @@ void main() {
       expect(pending.verifiedBy, isNull);
       expect(none.verification, AccountVerification.unverified);
       expect(none.verifiedBy, isNull);
+      expect(pending.provisionalReference, isNull);
+      expect(none.provisionalReference, 'PROV-000001');
 
-      // Nobody can verify an account that has no RSBSA number.
+      // Nobody can verify an account that has no RSBSA number: a provisional
+      // reference does not count as one.
       await expectLater(
         actions.setFarmerVerification(none, AccountVerification.verified),
         throwsStateError,
       );
+      final unchanged = (await container.read(allFarmersProvider.future))
+          .singleWhere((f) => f.id == none.id);
+      expect(unchanged.verification, AccountVerification.unverified);
+      expect(unchanged.provisionalReference, 'PROV-000001');
 
       // Verifying the pending one records who decided and when, and the
       // shared counts move with it.

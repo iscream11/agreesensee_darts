@@ -1,6 +1,8 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/cache/local_cache.dart';
+import '../core/utils/parsing.dart';
+import '../core/utils/provisional_reference.dart';
 import '../core/utils/rsbsa.dart';
 import '../models/enums.dart';
 import '../models/profile.dart';
@@ -25,6 +27,10 @@ class AuthRepository {
 
   static const _sessionKey = 'session_profile_id';
   static const _profilesKey = 'profiles';
+
+  /// Demo mode's counter for provisional references (see
+  /// [_nextDemoReference]).
+  static const _referenceCounterKey = 'provisional_reference_counter';
 
   bool get isDemo => client == null;
 
@@ -85,12 +91,12 @@ class AuthRepository {
       return Profile.fromMap(match);
     }
 
-    final data = await client!
+    final data = await _explainMissingColumn(() => client!
         .from('profiles')
         .select(_publicColumns)
         .eq('email', email.trim().toLowerCase())
         .eq('password', password)
-        .maybeSingle();
+        .maybeSingle());
 
     if (data == null) {
       throw const AuthFailure('Invalid email or password.');
@@ -108,7 +114,9 @@ class AuthRepository {
   /// Farmers register with an RSBSA number and barangay and land in
   /// [AccountVerification.pending] — residency is confirmed against the MAO
   /// roster by a cooperative officer or technician, not asserted by the person
-  /// signing up. Accounts without an RSBSA number stay `unverified`.
+  /// signing up. Accounts without an RSBSA number stay `unverified`, and a
+  /// farmer's gets a provisional reference ([Profile.provisionalReference]):
+  /// from the database in live mode, from this device's counter in demo mode.
   Future<Profile> signUp({
     required String email,
     required String password,
@@ -142,6 +150,9 @@ class AuthRepository {
               (p) => (p['username'] as String?)?.toLowerCase() == handle)) {
         throw const AuthFailure('That username is already taken.');
       }
+      final reference = role == UserRole.farmer && rsbsaNumber == null
+          ? _nextDemoReference(profiles)
+          : null;
       final id = 'demo-${DateTime.now().millisecondsSinceEpoch}';
       final profile = Profile(
         id: id,
@@ -155,11 +166,13 @@ class AuthRepository {
         barangay: barangay,
         cooperativeId: cooperativeId,
         rsbsaNumber: rsbsaNumber,
+        provisionalReference: reference,
         verification: verification,
         createdAt: DateTime.now(),
       );
       profiles.add(profile.toMap());
       await cache.writeList(_profilesKey, profiles);
+      await _recordDemoReference(reference);
       await cache.writeObject(_sessionKey, {'id': id});
       return profile;
     }
@@ -214,15 +227,18 @@ class AuthRepository {
     if (!isDemo) {
       // UPDATE, not upsert: an upsert of a profile that is not on the server
       // would insert a passwordless account. The password column is never
-      // sent (it is not part of Profile.toMap).
+      // sent (it is not part of Profile.toMap). Nor is the provisional
+      // reference: the database issues it, and clears it when an RSBSA number
+      // is recorded (migration 006).
       final row = profile.toMap()
         ..remove('id')
-        ..remove('created_at');
-      final updated = await client!
+        ..remove('created_at')
+        ..remove('provisional_reference');
+      final updated = await _explainMissingColumn(() => client!
           .from('profiles')
           .update(row)
           .eq('id', profile.id)
-          .select(_publicColumns);
+          .select(_publicColumns));
       if ((updated as List).isEmpty) {
         throw AuthFailure('Account ${profile.id} no longer exists.');
       }
@@ -253,6 +269,7 @@ class AuthRepository {
       cooperativeId: farmer.cooperativeId,
       avatarUrl: farmer.avatarUrl,
       rsbsaNumber: farmer.rsbsaNumber,
+      provisionalReference: farmer.provisionalReference,
       verification: status,
       verifiedBy: decided ? decidedById : null,
       verifiedAt: decided ? DateTime.now() : null,
@@ -267,8 +284,8 @@ class AuthRepository {
   static const _publicColumns =
       'id, email, first_name, middle_name, last_name, username, '
       'role, contact_number, barangay, cooperative_id, avatar_url, '
-      'rsbsa_number, verification, verified_by, verified_at, '
-      'default_bagsakan_id, created_at';
+      'rsbsa_number, provisional_reference, verification, verified_by, '
+      'verified_at, default_bagsakan_id, created_at';
 
   /// Fetch all farmer accounts for the Technician / MAO roster.
   Future<List<Profile>> fetchFarmers() =>
@@ -288,11 +305,11 @@ class AuthRepository {
 
     if (isDemo) return local();
     try {
-      final data = await client!
+      final data = await _explainMissingColumn(() => client!
           .from('profiles')
           .select(_publicColumns)
           .inFilter('role', roles.map((r) => r.wire).toList())
-          .order('last_name', ascending: true);
+          .order('last_name', ascending: true));
       final list = (data as List)
           .map((e) => Profile.fromMap(Map<String, dynamic>.from(e as Map)))
           .toList();
@@ -307,6 +324,8 @@ class AuthRepository {
       await _mirrorProfiles(list);
       return list;
     } on PostgrestException {
+      rethrow;
+    } on AuthFailure {
       rethrow;
     } on Object {
       return local();
@@ -328,7 +347,8 @@ class AuthRepository {
 
   /// Register a farmer account on behalf of a farmer during a Technician / MAO
   /// field interview, without switching the active session away from the
-  /// signed-in technician.
+  /// signed-in technician. As in [signUp], a farmer with no RSBSA number gets
+  /// a provisional reference and stays unverified.
   Future<Profile> registerFarmerByTechnician({
     required String email,
     required String password,
@@ -366,6 +386,8 @@ class AuthRepository {
               (p) => (p['username'] as String?)?.toLowerCase() == handle)) {
         throw const AuthFailure('That username is already taken.');
       }
+      final reference =
+          rsbsaNumber == null ? _nextDemoReference(profiles) : null;
       final id = 'farmer-${now.millisecondsSinceEpoch}';
       final profile = Profile(
         id: id,
@@ -381,6 +403,7 @@ class AuthRepository {
         barangay: barangay,
         cooperativeId: cooperativeId,
         rsbsaNumber: rsbsaNumber,
+        provisionalReference: reference,
         verification: verification,
         verifiedBy: isVerified ? recordedById : null,
         verifiedAt: isVerified ? now : null,
@@ -389,6 +412,7 @@ class AuthRepository {
       );
       profiles.add(profile.toMap());
       await cache.writeList(_profilesKey, profiles);
+      await _recordDemoReference(reference);
       return profile;
     }
 
@@ -455,6 +479,29 @@ class AuthRepository {
 
   List<Map<String, dynamic>> _localProfiles() => cache.readList(_profilesKey);
 
+  /// Demo mode's stand-in for `public.provisional_reference_seq`.
+  ///
+  /// One past the last reference issued on this device, whichever is higher:
+  /// the saved counter, or the references in [profiles] (the seeded accounts).
+  /// The counter is what keeps a reference from being issued a second time
+  /// after the farmer who had it is given an official RSBSA number.
+  String _nextDemoReference(List<Map<String, dynamic>> profiles) {
+    var last = asInt(cache.readObject(_referenceCounterKey)?['last']);
+    for (final p in profiles) {
+      final n = ProvisionalReference.sequenceOf(
+          p['provisional_reference'] as String?);
+      if (n != null && n > last) last = n;
+    }
+    return ProvisionalReference.format(last + 1);
+  }
+
+  /// Saves [reference] as the last one issued. Called after the account is
+  /// stored; null (no reference was issued) changes nothing.
+  Future<void> _recordDemoReference(String? reference) async {
+    final n = ProvisionalReference.sequenceOf(reference);
+    if (n != null) await cache.writeObject(_referenceCounterKey, {'last': n});
+  }
+
   static const _rsbsaTakenMessage =
       'An AgriSense account is already registered with this RSBSA number. '
       'Sign in to that account instead. If you did not create it, contact '
@@ -502,14 +549,25 @@ class AuthRepository {
   /// Inserts a profile row, translating unique-index violations (two people
   /// registering the same email / username / RSBSA number at the same moment)
   /// into a readable [AuthFailure].
+  ///
+  /// For a farmer with no RSBSA number the database issues the provisional
+  /// reference (migration 006); it is read back from the inserted row.
   Future<Map<String, dynamic>> _insertProfile(Map<String, dynamic> row) async {
     try {
-      return await client!.from('profiles').insert(row).select(_publicColumns).single();
+      return await _explainMissingColumn(() => client!
+          .from('profiles')
+          .insert(row)
+          .select(_publicColumns)
+          .single());
     } on PostgrestException catch (e) {
       if (e.code == '23505') {
         final detail = '${e.message} ${e.details ?? ''}'.toLowerCase();
         if (detail.contains('rsbsa')) {
           throw const AuthFailure(_rsbsaTakenMessage);
+        }
+        if (detail.contains('provisional_reference')) {
+          throw const AuthFailure('A provisional reference could not be '
+              'issued. Nothing was saved — please try again.');
         }
         if (detail.contains('username')) {
           throw const AuthFailure('That username is already taken.');
@@ -517,6 +575,21 @@ class AuthRepository {
         throw const AuthFailure('An account with that email already exists.');
       }
       rethrow;
+    }
+  }
+
+  /// Runs a `profiles` query. If the database does not have a column this
+  /// version reads, says which migration is missing instead of showing the raw
+  /// database error.
+  Future<T> _explainMissingColumn<T>(Future<T> Function() query) async {
+    try {
+      return await query();
+    } on PostgrestException catch (e) {
+      if (e.code != '42703') rethrow; // 42703: undefined_column
+      throw AuthFailure('The database is missing an update this version of '
+          'AgriSense needs (${e.message}). Run the scripts in '
+          'supabase/migrations that have not been applied yet, up to '
+          '006_provisional_reference.sql, then try again.');
     }
   }
 }

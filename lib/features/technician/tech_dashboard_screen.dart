@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
-import '../../core/utils/rsbsa.dart';
 import '../../core/widgets/async_value_view.dart';
 import '../../core/widgets/section_card.dart';
 import '../../models/enums.dart';
@@ -155,8 +154,8 @@ class _FieldQuickActionsCard extends ConsumerWidget {
               ),
               title: Text(f.fullName,
                   style: const TextStyle(fontWeight: FontWeight.w700)),
-              subtitle: Text('Brgy. ${f.barangay ?? '—'}'
-                  '${f.rsbsaNumber != null ? ' • RSBSA ${Rsbsa.displayLabel(f.rsbsaNumber!)}' : ''}'),
+              subtitle: Text('Brgy. ${f.barangay ?? '—'} • '
+                  '${farmerReferenceLine(f)}'),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.of(ctx).pop(f),
             ),
@@ -272,7 +271,7 @@ class _PendingVerificationCard extends StatelessWidget {
                     Text(f.fullName,
                         style: const TextStyle(fontWeight: FontWeight.w700)),
                     Text(
-                      'RSBSA ${f.rsbsaNumber == null ? 'not given' : Rsbsa.displayLabel(f.rsbsaNumber!)} • Brgy. '
+                      '${farmerReferenceLine(f)} • Brgy. '
                       '${f.barangay ?? 'not recorded'} • registered '
                       '${f.createdAt != null ? Fmt.dateShort(f.createdAt) : '(date not recorded)'}',
                       style: theme.textTheme.labelSmall,

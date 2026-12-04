@@ -115,12 +115,16 @@ class StatusChip extends StatelessWidget {
             Icon(icon, size: dense ? 12 : 14, color: color),
             const SizedBox(width: 4),
           ],
-          Text(
-            label,
-            style: TextStyle(
-              color: color,
-              fontWeight: FontWeight.w700,
-              fontSize: dense ? 11 : 12,
+          // Shortened rather than overflowing where the space is too narrow.
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: color,
+                fontWeight: FontWeight.w700,
+                fontSize: dense ? 11 : 12,
+              ),
             ),
           ),
         ],

@@ -45,6 +45,22 @@ class RepositoryWriteException implements Exception {
   String toString() => 'RepositoryWriteException($table): ${cause.message}';
 }
 
+/// The server did not confirm a write that only counts once the server has it:
+/// there was no connection, or it dropped before the answer arrived.
+class ServerUnconfirmedException implements Exception {
+  const ServerUnconfirmedException(this.cause);
+
+  final Object cause;
+
+  @override
+  String toString() =>
+      'the server did not confirm it. Check your connection and try again.';
+}
+
+/// What to tell the user about a write that failed with [error].
+String writeErrorMessage(Object error) =>
+    error is RepositoryWriteException ? error.userMessage : '$error';
+
 abstract class SyncedRepository<T> {
   SyncedRepository({
     required this.client,
@@ -69,25 +85,31 @@ abstract class SyncedRepository<T> {
     return items.where((e) => toMap(e)[column] == equals).toList();
   }
 
-  /// Fetch rows, optionally filtered by `column == equals` and ordered.
+  /// Fetch rows, optionally filtered by `column == equals` and ordered. With
+  /// [limit], only the first that many in that order.
   Future<List<T>> fetchAll({
     String? column,
     Object? equals,
     String? orderBy,
     bool ascending = false,
+    int? limit,
   }) async {
-    if (isDemo) {
-      final items = _localFilter(_store.all(), column, equals);
-      return _sortLocal(items, orderBy, ascending);
+    List<T> local() {
+      final items = _sortLocal(
+          _localFilter(_store.all(), column, equals), orderBy, ascending);
+      return limit == null ? items : items.take(limit).toList();
     }
+
+    if (isDemo) return local();
     try {
       var query = client!.from(table).select();
       if (column != null && equals != null) {
         query = query.eq(column, equals);
       }
-      final data = orderBy != null
-          ? await query.order(orderBy, ascending: ascending)
-          : await query;
+      final ordered = orderBy != null
+          ? query.order(orderBy, ascending: ascending)
+          : query;
+      final data = await (limit != null ? ordered.limit(limit) : ordered);
       final items = (data as List)
           .map((e) => fromMap(Map<String, dynamic>.from(e as Map)))
           .toList();
@@ -95,14 +117,14 @@ abstract class SyncedRepository<T> {
       return items;
     } on Object {
       // Offline / transient failure → serve last-synced cache.
-      final items = _localFilter(_store.all(), column, equals);
-      return _sortLocal(items, orderBy, ascending);
+      return local();
     }
   }
 
   /// Mirrors a server result into the offline cache.
   ///
-  /// An unfiltered fetch is the whole table, so it replaces the mirror. A
+  /// An unfiltered fetch is the whole table (or the part of it this device
+  /// shows, if it was limited), so it replaces the mirror. A
   /// filtered fetch (one farmer's declarations, say) only says what the rows
   /// *matching the filter* look like now: it replaces those and leaves every
   /// other row alone. Replacing the whole mirror with a filtered result used
@@ -131,7 +153,12 @@ abstract class SyncedRepository<T> {
   /// would then be wiped by the next [fetchAll], which mirrors the server over
   /// the cache, and the farmer would watch their work vanish with no
   /// explanation. Those surface as [RepositoryWriteException].
-  Future<T> save(T item) async {
+  ///
+  /// A local write is not sent to the server later. With [requireServer], for
+  /// something another portal has to see, a network failure is therefore not
+  /// covered up either: nothing is written and [ServerUnconfirmedException] is
+  /// thrown.
+  Future<T> save(T item, {bool requireServer = false}) async {
     if (isDemo) {
       await _store.upsert(item);
       return item;
@@ -144,14 +171,16 @@ abstract class SyncedRepository<T> {
       return saved;
     } on PostgrestException catch (e) {
       throw RepositoryWriteException(table: table, cause: e);
-    } on Object {
+    } on Object catch (e) {
+      if (requireServer) throw ServerUnconfirmedException(e);
       // Offline / transient → optimistic local write.
       await _store.upsert(item);
       return item;
     }
   }
 
-  Future<void> remove(String id) async {
+  /// Delete a row. [requireServer] is as for [save].
+  Future<void> remove(String id, {bool requireServer = false}) async {
     if (isDemo) {
       await _store.delete(id);
       return;
@@ -162,7 +191,8 @@ abstract class SyncedRepository<T> {
       // The server refused. Leave the local mirror alone — hiding a row that
       // still exists upstream would make it reappear on the next sync.
       throw RepositoryWriteException(table: table, cause: e);
-    } on Object {
+    } on Object catch (e) {
+      if (requireServer) throw ServerUnconfirmedException(e);
       // Offline: fall through to an optimistic local delete.
     }
     await _store.delete(id);

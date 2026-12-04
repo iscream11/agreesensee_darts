@@ -57,7 +57,9 @@ class AuthController extends Notifier<AuthState> {
     }
   }
 
-  Future<void> signUp({
+  /// Creates the account and signs it in. Returns the profile as stored,
+  /// including the provisional reference a farmer without an RSBSA number gets.
+  Future<Profile> signUp({
     required String email,
     required String password,
     required String firstName,
@@ -118,6 +120,7 @@ class AuthController extends Notifier<AuthState> {
       }
 
       state = AuthState(profile: profile, isLoading: false);
+      return profile;
     } finally {
       if (state.isLoading) state = state.copyWith(isLoading: false);
     }
