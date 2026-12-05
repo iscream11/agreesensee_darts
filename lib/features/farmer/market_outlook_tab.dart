@@ -13,6 +13,7 @@ import '../../models/bagsakan.dart';
 import '../../models/enums.dart';
 import '../../providers/auth_controller.dart';
 import '../../providers/data_providers.dart';
+import '../shared/record_breakdown.dart';
 
 /// Advisory → Market Outlook.
 ///
@@ -236,7 +237,9 @@ class _BagsakanOutlookCard extends StatelessWidget {
               Expanded(
                 child: MetricTile(
                   label: 'Bagsakan demand',
-                  value: Fmt.weightTons(summary.totalDemandTons),
+                  value: summary.hasRecordedDemand
+                      ? Fmt.weightTons(summary.totalDemandTons)
+                      : 'Not recorded',
                   icon: Icons.inventory_2_outlined,
                   color: AppColors.info,
                   caption: '${Fmt.weightTons(summary.totalDeliveredTons)} delivered '
@@ -264,7 +267,12 @@ class _BagsakanOutlookCard extends StatelessWidget {
             ),
           ],
           const Divider(height: 24),
-          for (final c in rows) _CropSupplyRow(cell: c),
+          for (final c in rows)
+            _CropSupplyRow(
+              key: ValueKey('outlook-crop-${c.cropId}'),
+              cell: c,
+              bagsakanId: summary.bagsakan.id,
+            ),
           if (unrecorded.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
@@ -282,67 +290,91 @@ class _BagsakanOutlookCard extends StatelessWidget {
   }
 }
 
-class _CropSupplyRow extends StatelessWidget {
-  const _CropSupplyRow({required this.cell});
+class _CropSupplyRow extends ConsumerWidget {
+  const _CropSupplyRow({
+    super.key,
+    required this.cell,
+    required this.bagsakanId,
+  });
   final BagsakanCropSupply cell;
+  final String bagsakanId;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final noDemand = !cell.demandRecorded;
     final color =
         noDemand ? theme.colorScheme.outline : _levelColor(cell.level);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(cell.cropName,
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
-              ),
-              Text(
-                noDemand
-                    ? '${Fmt.weightTons(cell.expectedSupplyTons)} / demand not recorded'
-                    : '${Fmt.weightTons(cell.expectedSupplyTons)} / '
-                        '${Fmt.weightTons(cell.demandTons)}',
-                style: theme.textTheme.labelMedium,
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 44,
-                child: Text(
-                  noDemand ? '—' : '${(cell.index * 100).round()}%',
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                      fontWeight: FontWeight.w800, color: color, fontSize: 12),
-                ),
-              ),
-            ],
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => BagsakanCropBreakdownScreen(
+            bagsakanId: bagsakanId,
+            cropId: cell.cropId,
+            viewerFarmerId: ref.read(farmerContextProvider)?.id,
           ),
-          const SizedBox(height: 4),
-          RatioBar(
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    cell.cropName,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                Text(
+                  noDemand
+                      ? '${Fmt.weightTons(cell.expectedSupplyTons)} / demand not recorded'
+                      : '${Fmt.weightTons(cell.expectedSupplyTons)} / '
+                          '${Fmt.weightTons(cell.demandTons)}',
+                  style: theme.textTheme.labelMedium,
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 44,
+                  child: Text(
+                    noDemand ? '—' : '${(cell.index * 100).round()}%',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: color,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            RatioBar(
               value: noDemand ? 0 : (cell.index / 2).clamp(0.0, 1.0),
               color: color,
-              height: 6),
-          if (cell.farmerCount > 0 || cell.deliveredSupplyTons > 0)
-            Padding(
-              padding: const EdgeInsets.only(top: 3),
-              child: Text(
-                [
-                  if (cell.farmerCount > 0)
-                    '${cell.farmerCount} farmer${cell.farmerCount == 1 ? '' : 's'} '
-                        'harvesting',
-                  if (cell.deliveredSupplyTons > 0)
-                    '${Fmt.weightTons(cell.deliveredSupplyTons)} delivered last cycle',
-                ].join(' • '),
-                style: theme.textTheme.labelSmall
-                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-              ),
+              height: 6,
             ),
-        ],
+            if (cell.farmerCount > 0 || cell.deliveredSupplyTons > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 3),
+                child: Text(
+                  [
+                    if (cell.farmerCount > 0)
+                      '${cell.farmerCount} farmer${cell.farmerCount == 1 ? '' : 's'} '
+                          'harvesting',
+                    if (cell.deliveredSupplyTons > 0)
+                      '${Fmt.weightTons(cell.deliveredSupplyTons)} delivered last cycle',
+                  ].join(' • '),
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -363,34 +395,60 @@ class _OversupplyWatchSection extends ConsumerWidget {
       onRetry: () => ref.invalidate(saturationProvider),
       data: (results) {
         if (results.isEmpty) return const SizedBox.shrink();
+        // Sorted rated-first, highest index first (SaturationResult.byRisk).
         final worst = results.first;
         final days = worst.window.days;
         final high =
             results.where((r) => r.level == SaturationLevel.high).toList();
+        final unrated = results.where((r) => !r.isRated).toList();
+        final viewerId = ref.watch(farmerContextProvider)?.id;
 
         return SectionCard(
           title: 'Oversupply watch',
-          subtitle: 'Whole municipality • next $days days',
+          subtitle: 'Whole municipality • next $days days • tap a crop for '
+              'its records',
           icon: Icons.warning_amber,
-          trailing: StatusChip.saturation(worst.level, dense: true),
+          trailing: worst.level == null
+              ? const NotRatedChip()
+              : StatusChip.saturation(worst.level!, dense: true),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                high.isEmpty
-                    ? 'No crop is oversupplied across Tubungan right now.'
-                    : '${high.map((r) => r.cropName).join(', ')} '
+                [
+                  if (high.isNotEmpty)
+                    '${high.map((r) => r.cropName).join(', ')} '
                         '${high.length == 1 ? 'is' : 'are'} expected to exceed '
-                        'local demand. Consider a crop with room in the market.',
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+                        'recorded demand. Consider a crop with room in the '
+                        'market.'
+                  else if (unrated.length < results.length)
+                    'No rated crop is oversupplied across Tubungan right now.',
+                  if (unrated.isNotEmpty)
+                    '${unrated.length} crop${unrated.length == 1 ? ' is' : 's are'} '
+                        'not rated: no demand is on record for '
+                        '${unrated.length == 1 ? 'it' : 'them'}.',
+                ].join(' '),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
               ),
               const SizedBox(height: 12),
-              for (final r in results) _MunicipalRow(result: r),
+              for (final r in results)
+                _MunicipalRow(
+                  key: ValueKey('outlook-municipal-${r.cropId}'),
+                  result: r,
+                  onTap: () => openSaturationBreakdown(
+                    context,
+                    cropId: r.cropId,
+                    identity: FarmerIdentity.anonymous,
+                    viewerFarmerId: viewerId,
+                  ),
+                ),
               const SizedBox(height: 4),
               Text(
-                'Supply = expected yield of active declarations harvesting in '
-                'the next $days days. Index = supply ÷ demand; above '
+                'Supply = expected yield of standing (Growing) declarations '
+                'harvesting in the next $days days. Index = supply ÷ demand '
+                'recorded by cooperatives; above '
                 '${(SaturationEngine.highFloor * 100).round()}% is high risk.',
                 style: theme.textTheme.labelSmall
                     ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
@@ -404,55 +462,75 @@ class _OversupplyWatchSection extends ConsumerWidget {
 }
 
 class _MunicipalRow extends StatelessWidget {
-  const _MunicipalRow({required this.result});
+  const _MunicipalRow({super.key, required this.result, required this.onTap});
   final SaturationResult result;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final color = _levelColor(result.level);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(result.cropName,
-                    style: const TextStyle(fontWeight: FontWeight.w700)),
-              ),
-              Text(
-                '${Fmt.weightTons(result.expectedSupplyTons)} / '
-                '${Fmt.weightTons(result.demandTons)}',
-                style: theme.textTheme.labelMedium,
-              ),
-              const SizedBox(width: 8),
-              SizedBox(
-                width: 44,
-                child: Text(
-                  '${(result.index * 100).round()}%',
-                  textAlign: TextAlign.right,
-                  style: TextStyle(
-                      fontWeight: FontWeight.w800, color: color, fontSize: 12),
+    final r = result;
+    final index = r.index;
+    final level = r.level;
+    final color = level == null ? AppColors.notRated : _levelColor(level);
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    r.cropName,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          RatioBar(
-              value: (result.index / 2).clamp(0.0, 1.0),
+                Text(
+                  r.isRated
+                      ? '${Fmt.weightTons(r.expectedSupplyTons)} / '
+                          '${Fmt.weightTons(r.demandTons)}'
+                      : '${Fmt.weightTons(r.expectedSupplyTons)} / '
+                          'demand not recorded',
+                  style: theme.textTheme.labelMedium,
+                ),
+                const SizedBox(width: 8),
+                SizedBox(
+                  width: 44,
+                  child: Text(
+                    index == null ? '—' : '${(index * 100).round()}%',
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: color,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                const Icon(Icons.chevron_right, size: 18),
+              ],
+            ),
+            const SizedBox(height: 4),
+            RatioBar(
+              value: index == null ? 0 : (index / 2).clamp(0.0, 1.0),
               color: color,
-              height: 6),
-          const SizedBox(height: 3),
-          Text(
-            '${result.contributingDeclarations} active declaration'
-            '${result.contributingDeclarations == 1 ? '' : 's'} • demand: '
-            '${result.demand.provenance}',
-            style: theme.textTheme.labelSmall
-                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-          ),
-        ],
+              height: 6,
+            ),
+            const SizedBox(height: 3),
+            Text(
+              '${r.farmerCount} farmer${r.farmerCount == 1 ? '' : 's'} • '
+              '${r.contributingDeclarations} standing declaration'
+              '${r.contributingDeclarations == 1 ? '' : 's'} • demand: '
+              '${r.demand.provenance}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -477,7 +555,9 @@ class _Line extends StatelessWidget {
           child: Text(
             text,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                fontWeight: FontWeight.w600, color: color),
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
           ),
         ),
       ],

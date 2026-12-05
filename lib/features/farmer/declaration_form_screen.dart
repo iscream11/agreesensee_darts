@@ -392,7 +392,7 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
                   child: Text(
-                      '${alt.crop.name} — ${alt.saturation.level.label.toLowerCase()}, '
+                      '${alt.crop.name} — ${alt.saturation.level?.label.toLowerCase() ?? 'not rated (no demand on record)'}, '
                       '${alt.scorePercent}% match'),
                 ),
             ],
@@ -1119,7 +1119,8 @@ class _IntercropPicker extends StatelessWidget {
 /// A compact market-saturation badge shown against a crop in the picker, so the
 /// farmer sees which crops are already oversupplied before choosing one. Low-risk
 /// crops carry only a dot (the common, unremarkable case); crops near or over
-/// demand are called out by name.
+/// demand are called out by name, and so are crops that cannot be rated
+/// because no demand is on record — a missing figure is not "open".
 class _SaturationBadge extends StatelessWidget {
   const _SaturationBadge({required this.result});
 
@@ -1134,11 +1135,13 @@ class _SaturationBadge extends StatelessWidget {
       SaturationLevel.high => AppColors.riskHigh,
       SaturationLevel.moderate => AppColors.riskModerate,
       SaturationLevel.low => AppColors.riskLow,
+      null => AppColors.notRated,
     };
     final label = switch (r.level) {
       SaturationLevel.high => 'Oversupplied',
       SaturationLevel.moderate => 'Near limit',
       SaturationLevel.low => null,
+      null => 'Not rated',
     };
 
     final dot = Container(
@@ -1204,6 +1207,7 @@ class _SaturationLegend extends StatelessWidget {
         item(AppColors.riskLow, 'Open'),
         item(AppColors.riskModerate, 'Near limit'),
         item(AppColors.riskHigh, 'Oversupplied'),
+        item(AppColors.notRated, 'Not rated: no demand on record'),
       ],
     );
   }

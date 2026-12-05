@@ -4,6 +4,7 @@ import '../../../core/logic/recommendation_engine.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/utils/formatters.dart';
 import '../../../core/widgets/status_chip.dart';
+import '../../shared/record_breakdown.dart' show NotRatedChip;
 
 /// Live risk assessment shown on the declaration form as the farmer fills it in.
 ///
@@ -73,7 +74,10 @@ class PreDeclarationRiskPanel extends StatelessWidget {
                       fontSize: 16, fontWeight: FontWeight.w800, color: color),
                 ),
               ),
-              StatusChip.saturation(r.saturation.level, dense: true),
+              if (r.saturation.level == null)
+                const NotRatedChip()
+              else
+                StatusChip.saturation(r.saturation.level!, dense: true),
             ],
           ),
           const SizedBox(height: 12),

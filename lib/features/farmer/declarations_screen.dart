@@ -149,7 +149,9 @@ class _DeclarationCard extends StatelessWidget {
                   _MiniStat(
                     icon: Icons.payments,
                     label: 'Revenue',
-                    value: Fmt.pesoCompact(declaration.projectedRevenue),
+                    value: declaration.projectedRevenue == null
+                        ? 'No price on record'
+                        : Fmt.pesoCompact(declaration.projectedRevenue!),
                   ),
                 ],
               ),

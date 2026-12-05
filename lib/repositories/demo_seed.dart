@@ -47,7 +47,7 @@ class DemoSeed {
 
   /// Bumped whenever the seeded records change, so a device holding the old
   /// demo data is reseeded instead of mixing the two.
-  static const String seededFlag = 'demo_seeded_v10';
+  static const String seededFlag = 'demo_seeded_v11';
   static const String coopId = 'coop-tubungan-vegetable';
   static const String juanId = 'demo-farmer-juan';
   static const String mariaId = 'demo-coop-maria';
@@ -67,16 +67,18 @@ class DemoSeed {
     DateTime daysAgo(int d) => DateTime(now.year, now.month, now.day - d);
 
     // ── Cooperative ────────────────────────────────────────────────────────
-    final cooperative = Cooperative(
-      id: coopId,
-      name: 'Tubungan Vegetable Growers Association',
-      barangay: 'Zone I (Poblacion)',
-      contactPerson: 'Maria Santos',
-      contactNumber: '0917 555 0142',
-      memberCount: 48,
-      buyBackCapacityTons: 120,
-      createdAt: daysAgo(400),
-    );
+    // Its member_count is written once the member accounts below exist, from
+    // those accounts — so the demo's stored count agrees with its records.
+    Cooperative cooperativeWithMembers(int memberCount) => Cooperative(
+          id: coopId,
+          name: 'Tubungan Vegetable Growers Association',
+          barangay: 'Zone I (Poblacion)',
+          contactPerson: 'Maria Santos',
+          contactNumber: '0917 555 0142',
+          memberCount: memberCount,
+          buyBackCapacityTons: 120,
+          createdAt: daysAgo(400),
+        );
 
     // ── Bagsakans (registered by Technicians from farmer interviews) ────────
     // Demand is what each post takes per 90 days (demo values). The two local
@@ -832,6 +834,9 @@ class DemoSeed {
 
     // ── Persist ────────────────────────────────────────────────────────────
     await cache.writeList('profiles', profiles.map((e) => e.toMap()).toList());
+    final cooperative = cooperativeWithMembers(profiles
+        .where((p) => p.role == UserRole.farmer && p.cooperativeId == coopId)
+        .length);
     await cache.writeList('cooperatives', [cooperative.toMap()]);
     await cache.writeList(
         'bagsakans', bagsakans.map((e) => e.toMap()).toList());

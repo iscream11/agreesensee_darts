@@ -76,7 +76,8 @@ class PostSignupAdvisoryScreen extends ConsumerWidget {
                 const SizedBox(height: 6),
                 Text(
                   'Other farmers have already declared enough of these to meet '
-                  'local demand. Planting more risks a price collapse at harvest.',
+                  'the demand cooperatives recorded. Planting more risks a price '
+                  'collapse at harvest.',
                   style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant),
                 ),
@@ -241,7 +242,8 @@ class _AvoidTile extends StatelessWidget {
         title: Text(rec.crop.name,
             style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Text(
-            'Supply is ${rec.saturation.index.toStringAsFixed(2)}× local demand'),
+            // Only high-risk (therefore rated) crops reach this tile.
+            'Expected supply is ${rec.saturation.index!.toStringAsFixed(2)}× the demand cooperatives recorded'),
       ),
     );
   }

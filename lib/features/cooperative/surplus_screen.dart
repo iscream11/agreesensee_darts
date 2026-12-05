@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/constants/app_constants.dart';
 import '../../core/logic/saturation_engine.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
@@ -10,10 +11,15 @@ import '../../core/widgets/section_card.dart';
 import '../../models/cooperative.dart';
 import '../../providers/app_actions.dart';
 import '../../providers/data_providers.dart';
+import '../shared/record_breakdown.dart';
 import 'market_channel_sheet.dart';
 
 /// Surplus management (Objective 3): predicted surplus per crop matched against
 /// the cooperative's buy-back programs and alternative market channels.
+///
+/// Surplus is expected supply minus the demand cooperatives *recorded*; a
+/// crop with no demand on record has no surplus figure and is listed as not
+/// rated instead of being assumed fine.
 class SurplusScreen extends ConsumerWidget {
   const SurplusScreen({super.key});
 
@@ -41,12 +47,16 @@ class SurplusScreen extends ConsumerWidget {
           onRetry: () => ref.invalidate(saturationProvider),
           data: (saturation) {
             final surplusCrops = saturation
-                .where((s) => s.surplusTons > 0)
+                .where(SaturationListKind.surplus.includes)
                 .toList()
-              ..sort((a, b) => b.surplusTons.compareTo(a.surplusTons));
+              ..sort((a, b) => b.surplusTons!.compareTo(a.surplusTons!));
+            final unrated =
+                saturation.where(SaturationListKind.notRated.includes).length;
+            final rated = saturation.length - unrated;
 
-            return channelsAsync.maybeWhen(
-              orElse: () => const Center(child: CircularProgressIndicator()),
+            return AsyncValueView(
+              value: channelsAsync,
+              onRetry: () => ref.invalidate(marketChannelsProvider),
               data: (channels) => ListView(
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
                 children: [
@@ -54,14 +64,49 @@ class SurplusScreen extends ConsumerWidget {
                   const SizedBox(height: 12),
                   _SectionTitle('Predicted surplus routing'),
                   if (surplusCrops.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(12),
+                    Padding(
+                      padding: const EdgeInsets.all(12),
                       child: Text(
-                          'No surplus predicted. Supply is within demand across all crops.'),
+                        rated == 0
+                            ? 'No crop has demand on record, so no surplus can '
+                                'be calculated.'
+                            : 'No surplus predicted: each of the $rated rated '
+                                'crop${rated == 1 ? '' : 's'} is within its '
+                                'recorded demand.',
+                      ),
                     )
                   else
                     for (final s in surplusCrops)
-                      _SurplusRoutingCard(result: s, channels: channels),
+                      _SurplusRoutingCard(
+                        key: ValueKey('surplus-${s.cropId}'),
+                        result: s,
+                        channels: channels,
+                      ),
+                  if (unrated > 0)
+                    Card(
+                      key: const ValueKey('surplus-not-rated'),
+                      margin: const EdgeInsets.only(bottom: 12),
+                      child: ListTile(
+                        leading: const Icon(
+                          Icons.help_outline,
+                          color: AppColors.notRated,
+                        ),
+                        title: Text(
+                          '$unrated crop${unrated == 1 ? '' : 's'} '
+                          'not rated',
+                        ),
+                        subtitle: const Text(
+                          'No demand on record, so any '
+                          'surplus in these crops is unknown — not zero.',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => openSaturationList(
+                          context,
+                          kind: SaturationListKind.notRated,
+                          identity: FarmerIdentity.named,
+                        ),
+                      ),
+                    ),
                   const SizedBox(height: 8),
                   _SectionTitle('Buy-back & market channels'),
                   if (channels.isEmpty)
@@ -93,11 +138,12 @@ class _SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Text(text,
-            style: Theme.of(context)
-                .textTheme
-                .titleMedium
-                ?.copyWith(fontWeight: FontWeight.w800)),
+        child: Text(
+          text,
+          style: Theme.of(
+            context,
+          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+        ),
       );
 }
 
@@ -108,10 +154,11 @@ class _CapacitySummary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final totalCapacity =
-        channels.fold<double>(0, (s, c) => s + c.capacityTons);
-    final totalSurplus =
-        surplus.fold<double>(0, (s, e) => s + e.surplusTons);
+    final totalCapacity = channels.fold<double>(
+      0,
+      (s, c) => s + c.capacityTons,
+    );
+    final totalSurplus = surplus.fold<double>(0, (s, e) => s + e.surplusTons!);
     final covered = totalCapacity >= totalSurplus;
     return SectionCard(
       title: 'Absorption capacity',
@@ -122,10 +169,20 @@ class _CapacitySummary extends StatelessWidget {
           Row(
             children: [
               Expanded(
-                child: _Stat(
-                    label: 'Predicted surplus',
+                child: InkWell(
+                  key: const ValueKey('surplus-total'),
+                  onTap: () => openSaturationList(
+                    context,
+                    kind: SaturationListKind.surplus,
+                    identity: FarmerIdentity.named,
+                  ),
+                  child: _Stat(
+                    label: 'Predicted surplus '
+                        '(${surplus.length} crop${surplus.length == 1 ? '' : 's'}) ›',
                     value: Fmt.tons(totalSurplus),
-                    color: AppColors.riskHigh),
+                    color: AppColors.riskHigh,
+                  ),
+                ),
               ),
               Expanded(
                 child: _Stat(
@@ -176,69 +233,99 @@ class _Stat extends StatelessWidget {
 }
 
 class _SurplusRoutingCard extends StatelessWidget {
-  const _SurplusRoutingCard({required this.result, required this.channels});
+  const _SurplusRoutingCard({
+    super.key,
+    required this.result,
+    required this.channels,
+  });
   final SaturationResult result;
   final List<MarketChannel> channels;
 
   @override
   Widget build(BuildContext context) {
+    final surplus = result.surplusTons!;
     final matching =
         channels.where((c) => c.cropIds.contains(result.cropId)).toList();
-    final matchedCapacity =
-        matching.fold<double>(0, (s, c) => s + c.capacityTons);
-    final covered = matchedCapacity >= result.surplusTons;
+    final matchedCapacity = matching.fold<double>(
+      0,
+      (s, c) => s + c.capacityTons,
+    );
+    final covered = matchedCapacity >= surplus;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text('${result.cropName} surplus',
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w800)),
-                ),
-                Text(Fmt.tons(result.surplusTons),
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.riskHigh)),
-              ],
-            ),
-            const SizedBox(height: 8),
-            if (matching.isEmpty)
-              Text(
-                'No channel currently accepts ${result.cropName}. Add a buy-back or market channel for it.',
-                style: Theme.of(context).textTheme.bodySmall,
-              )
-            else ...[
-              Text(
-                covered
-                    ? 'Route to ${matching.length} channel(s) (capacity ${Fmt.tons(matchedCapacity)}):'
-                    : 'Partial coverage — ${Fmt.tons(matchedCapacity)} of ${Fmt.tons(result.surplusTons)}:',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-              const SizedBox(height: 6),
-              Wrap(
-                spacing: 8,
-                runSpacing: 4,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => openSaturationBreakdown(
+          context,
+          cropId: result.cropId,
+          identity: FarmerIdentity.named,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
                 children: [
-                  for (final c in matching)
-                    Chip(
-                      avatar: Icon(
-                          covered ? Icons.check_circle : Icons.swap_horiz,
-                          size: 16,
-                          color: AppColors.success),
-                      label: Text('${c.name} (${Fmt.tons(c.capacityTons)})'),
-                      visualDensity: VisualDensity.compact,
+                  Expanded(
+                    child: Text(
+                      '${result.cropName} surplus',
+                      style: const TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
+                  ),
+                  Text(
+                    Fmt.tons(surplus),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.riskHigh,
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right),
                 ],
               ),
+              Text(
+                '${Fmt.tons(result.expectedSupplyTons)} expected from '
+                '${result.farmerCount} farmer${result.farmerCount == 1 ? '' : 's'} − '
+                '${Fmt.tons(result.demandTons)} recorded demand',
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+              const SizedBox(height: 8),
+              if (matching.isEmpty)
+                Text(
+                  'No channel currently accepts ${result.cropName}. Add a buy-back or market channel for it.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                )
+              else ...[
+                Text(
+                  covered
+                      ? 'Route to ${matching.length} channel(s) (capacity ${Fmt.tons(matchedCapacity)}):'
+                      : 'Partial coverage — ${Fmt.tons(matchedCapacity)} of ${Fmt.tons(surplus)}:',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  children: [
+                    for (final c in matching)
+                      Chip(
+                        avatar: Icon(
+                          covered ? Icons.check_circle : Icons.swap_horiz,
+                          size: 16,
+                          color: AppColors.success,
+                        ),
+                        label: Text('${c.name} (${Fmt.tons(c.capacityTons)})'),
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -315,7 +402,7 @@ class _ChannelCard extends ConsumerWidget {
                   children: [
                     for (final id in channel.cropIds)
                       Chip(
-                        label: Text(id.replaceAll('_', ' ')),
+                        label: Text(CropCatalog.nameFor(id)),
                         visualDensity: VisualDensity.compact,
                         labelStyle: const TextStyle(fontSize: 11),
                       ),

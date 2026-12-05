@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/logic/record_scope.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/async_value_view.dart';
@@ -12,6 +13,7 @@ import '../../models/crop_declaration.dart';
 import '../../models/enums.dart';
 import '../../providers/auth_controller.dart';
 import '../../providers/data_providers.dart';
+import '../shared/record_breakdown.dart';
 import 'crop_calendar_screen.dart';
 import 'declaration_detail_screen.dart';
 import 'declaration_form_screen.dart';
@@ -120,18 +122,37 @@ class _DashboardBody extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final active = declarations.where((d) => d.status.isActive).toList();
-    final harvested = declarations
-        .where((d) => d.status == DeclarationStatus.harvested)
-        .length;
-    final projectedRevenue =
-        active.fold<double>(0, (s, d) => s + d.projectedRevenue);
-    final totalArea = active.fold<double>(0, (s, d) => s + d.areaHa);
+    final me = ref.watch(farmerContextProvider)?.id;
+    // The farmer's standing plantings — the same rule every portal counts
+    // standing supply with. Tiles below are all totals of this one list.
+    final scope = DeclarationScope.standing(
+      farmerIds: me == null ? null : {me},
+      farmerGroup: 'your farm',
+    );
+    final standing = scope.tally(declarations);
+    final active = standing.declarations;
+    final harvested = const DeclarationScope(
+      statuses: {DeclarationStatus.harvested},
+    ).select(declarations).length;
+    // Revenue only from plantings with a projected price on record; the rest
+    // are named in the caption rather than priced at a guess.
+    final priced = active.where((d) => d.projectedRevenue != null).toList();
+    final unpriced = active.length - priced.length;
+    final projectedRevenue = priced.fold<double>(
+      0,
+      (s, d) => s + d.projectedRevenue!,
+    );
 
-    // Nearest upcoming harvest.
-    final upcoming = [...active]
-      ..sort((a, b) => a.expectedHarvestDate.compareTo(b.expectedHarvestDate));
-    final nextHarvest = upcoming.isEmpty ? null : upcoming.first;
+    // Nearest expected harvest (already sorted by harvest date).
+    final nextHarvest = active.isEmpty ? null : active.first;
+
+    void openStanding(String title) => openDeclarationBreakdown(
+          context,
+          title: title,
+          scope: scope,
+          identity: FarmerIdentity.anonymous,
+          viewerFarmerId: me,
+        );
 
     if (declarations.isEmpty) {
       return Padding(
@@ -157,33 +178,68 @@ class _DashboardBody extends ConsumerWidget {
           columns: 2,
           children: [
             MetricTile(
-              label: 'Active crops',
+              key: const ValueKey('farmer-tile-growing'),
+              label: 'Growing now',
               value: '${active.length}',
               icon: Icons.eco,
-              caption:
-                  harvested > 0 ? '$harvested harvested this cycle' : 'Growing',
+              caption: harvested > 0
+                  ? '$harvested harvested on record'
+                  : 'none harvested yet',
+              onTap: () => openStanding('Your standing plantings'),
             ),
             MetricTile(
+              key: const ValueKey('farmer-tile-area'),
               label: 'Planted area',
-              value: Fmt.area(totalArea),
+              value: Fmt.area(standing.areaHa),
               icon: Icons.crop_landscape,
               color: AppColors.secondary,
+              caption: 'of standing plantings',
+              onTap: () => openStanding('Your standing plantings'),
             ),
             MetricTile(
+              key: const ValueKey('farmer-tile-revenue'),
               label: 'Projected revenue',
-              value: Fmt.pesoCompact(projectedRevenue),
+              value: priced.isEmpty
+                  ? 'No price on record'
+                  : Fmt.pesoCompact(projectedRevenue),
               icon: Icons.payments,
               color: AppColors.tertiary,
-              caption: 'across active declarations',
+              caption: active.isEmpty
+                  ? 'no standing planting'
+                  : unpriced == 0
+                      ? 'expected yield × projected price'
+                      : '$unpriced of ${active.length} without a price — '
+                          'not counted',
+              onTap: () => openDeclarationBreakdown(
+                context,
+                title: 'Projected revenue',
+                scope: scope,
+                identity: FarmerIdentity.anonymous,
+                viewerFarmerId: me,
+                showProjectedRevenue: true,
+              ),
             ),
             MetricTile(
+              key: const ValueKey('farmer-tile-next-harvest'),
               label: 'Next harvest',
               value: nextHarvest == null
                   ? '—'
                   : Fmt.relativeDays(nextHarvest.expectedHarvestDate),
               icon: Icons.event,
               color: AppColors.info,
-              caption: nextHarvest?.cropName,
+              caption: nextHarvest == null
+                  ? 'no standing planting'
+                  : '${nextHarvest.cropName} • '
+                      '${Fmt.dateShort(nextHarvest.expectedHarvestDate)}',
+              onTap: nextHarvest == null
+                  ? null
+                  : () => Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => DeclarationDetailScreen(
+                            declarationId: nextHarvest.id,
+                          ),
+                        ),
+                      ),
             ),
           ],
         ),

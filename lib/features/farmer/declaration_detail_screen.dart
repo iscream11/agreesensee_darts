@@ -21,6 +21,7 @@ import '../../models/production_report.dart';
 import '../../providers/app_actions.dart';
 import '../../providers/core_providers.dart';
 import '../../providers/data_providers.dart';
+import '../shared/record_breakdown.dart';
 import 'declaration_form_screen.dart';
 import 'expense_sheet.dart';
 import 'production_report_sheet.dart';
@@ -165,7 +166,8 @@ class _OverviewTab extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final saturationAsync = ref.watch(saturationProvider);
+    final saturationAsync =
+        ref.watch(saturationForCropProvider(declaration.cropId));
     final bagsakans = ref.watch(bagsakansProvider).valueOrNull ?? const [];
     final expectedBagsakanId = declaration.bagsakanId ??
         ref
@@ -210,7 +212,9 @@ class _OverviewTab extends ConsumerWidget {
                   value: Fmt.weightKg(declaration.expectedYieldKg)),
               InfoRow(
                   label: 'Projected price',
-                  value: '${Fmt.peso(declaration.effectivePricePerKg)}/kg'),
+                  value: declaration.projectedPricePerKg == null
+                      ? 'Not recorded'
+                      : '${Fmt.peso(declaration.projectedPricePerKg!)}/kg'),
               if (declaration.recordedBy != null)
                 const InfoRow(
                     label: 'Recorded by',
@@ -227,16 +231,21 @@ class _OverviewTab extends ConsumerWidget {
         const SizedBox(height: 12),
         _CycleProgress(declaration: declaration),
         const SizedBox(height: 12),
-        saturationAsync.maybeWhen(
-          orElse: () => const SizedBox.shrink(),
-          data: (results) {
-            final r = results.firstWhere(
-              (e) => e.cropId == declaration.cropId,
-              orElse: () => SaturationEngine.forCrop(
-                  cropId: declaration.cropId, declarations: const []),
-            );
-            return _SaturationDetail(result: r);
-          },
+        // The municipal figure for this crop, or an explicit loading / error
+        // state — never a zero-supply stand-in.
+        AsyncValueView(
+          value: saturationAsync,
+          onRetry: () => ref.invalidate(saturationProvider),
+          loading: const Padding(
+            padding: EdgeInsets.all(16),
+            child: Center(child: CircularProgressIndicator()),
+          ),
+          data: (r) => r == null
+              ? const SizedBox.shrink()
+              : _SaturationDetail(
+                  result: r,
+                  viewerFarmerId: declaration.farmerId,
+                ),
         ),
       ],
     );
@@ -369,20 +378,35 @@ class _StageRow extends StatelessWidget {
 }
 
 class _SaturationDetail extends StatelessWidget {
-  const _SaturationDetail({required this.result});
+  const _SaturationDetail({required this.result, this.viewerFarmerId});
   final SaturationResult result;
+  final String? viewerFarmerId;
 
   @override
   Widget build(BuildContext context) {
-    final color = switch (result.level) {
+    final r = result;
+    final level = r.level;
+    final index = r.index;
+    final color = switch (level) {
       SaturationLevel.high => AppColors.riskHigh,
       SaturationLevel.moderate => AppColors.riskModerate,
       SaturationLevel.low => AppColors.riskLow,
+      null => AppColors.notRated,
     };
     return SectionCard(
-      title: 'Market saturation for ${result.cropName}',
+      title: 'Market saturation for ${r.cropName}',
+      subtitle: 'All barangays, next ${r.window.days} days • tap for the '
+          'records',
       icon: Icons.balance,
-      trailing: StatusChip.saturation(result.level, dense: true),
+      trailing: level == null
+          ? const NotRatedChip()
+          : StatusChip.saturation(level, dense: true),
+      onTap: () => openSaturationBreakdown(
+        context,
+        cropId: r.cropId,
+        identity: FarmerIdentity.anonymous,
+        viewerFarmerId: viewerFarmerId,
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -391,23 +415,34 @@ class _SaturationDetail extends StatelessWidget {
               Expanded(
                   child: MetricTile(
                       label: 'Expected supply',
-                      value: Fmt.tons(result.expectedSupplyTons),
+                      value: Fmt.tons(r.expectedSupplyTons),
+                      caption: '${r.farmerCount} '
+                          'farmer${r.farmerCount == 1 ? '' : 's'}',
                       color: color)),
               const SizedBox(width: 10),
               Expanded(
                   child: MetricTile(
-                      label: 'Market demand',
-                      value: Fmt.tons(result.demandTons),
+                      label: 'Recorded demand',
+                      value: r.demand.isRecorded
+                          ? Fmt.tons(r.demandTons)
+                          : 'Not recorded',
                       color: AppColors.info)),
             ],
           ),
           const SizedBox(height: 12),
-          RatioBar(value: result.index / 2, color: color, height: 12),
-          const SizedBox(height: 8),
+          if (index != null) ...[
+            RatioBar(value: index / 2, color: color, height: 12),
+            const SizedBox(height: 8),
+          ],
           Text(
-            'Saturation Index ${result.index.toStringAsFixed(2)} • '
-            '${result.contributingDeclarations} declarations contributing'
-            '${result.surplusTons > 0 ? ' • projected surplus ${Fmt.tons(result.surplusTons)}' : ''}.',
+            index == null
+                ? 'Not rated: no cooperative has recorded demand for '
+                    '${r.cropName} in this period • '
+                    '${r.contributingDeclarations} declarations counted in '
+                    'supply.'
+                : 'Saturation Index ${index.toStringAsFixed(2)} • '
+                    '${r.contributingDeclarations} declarations contributing'
+                    '${(r.surplusTons ?? 0) > 0 ? ' • projected surplus ${Fmt.tons(r.surplusTons!)}' : ''}.',
             style: Theme.of(context).textTheme.bodySmall,
           ),
         ],
@@ -698,7 +733,9 @@ class _PriceCalibrationCard extends StatelessWidget {
               label: 'Cost of production',
               value: '${Fmt.peso(cal.totalCostPerHa)}/ha'),
           InfoRow(
-              label: 'Calibrated demand',
+              // A dataset estimate, not a record: it is not the saturation
+              // denominator, which is recorded cooperative demand only.
+              label: 'Dataset demand estimate (per year)',
               value: Fmt.tons(cal.annualDemandTons)),
         ],
       ),
@@ -877,8 +914,9 @@ class _PlanVsActual extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final yieldDelta = report.actualYieldKg - declaration.expectedYieldKg;
+    final projected = declaration.projectedPricePerKg;
     final priceDelta =
-        report.actualPricePerKg - declaration.effectivePricePerKg;
+        projected == null ? null : report.actualPricePerKg - projected;
     return SectionCard(
       title: 'Plan vs. actual',
       icon: Icons.compare_arrows,
@@ -890,12 +928,19 @@ class _PlanVsActual extends StatelessWidget {
                 '${yieldDelta >= 0 ? '+' : ''}${Fmt.weightKg(yieldDelta)}',
             valueColor: yieldDelta >= 0 ? AppColors.success : AppColors.danger,
           ),
-          InfoRow(
-            label: 'Price variance',
-            value:
-                '${priceDelta >= 0 ? '+' : ''}${Fmt.peso(priceDelta)}/kg',
-            valueColor: priceDelta >= 0 ? AppColors.success : AppColors.danger,
-          ),
+          if (priceDelta == null)
+            const InfoRow(
+              label: 'Price variance',
+              value: 'No projected price on record',
+            )
+          else
+            InfoRow(
+              label: 'Price variance',
+              value:
+                  '${priceDelta >= 0 ? '+' : ''}${Fmt.peso(priceDelta)}/kg',
+              valueColor:
+                  priceDelta >= 0 ? AppColors.success : AppColors.danger,
+            ),
         ],
       ),
     );

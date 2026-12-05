@@ -33,7 +33,10 @@ class CropRecommendation {
   final double score;
   final double suitabilityScore;
   final double seasonScore;
-  final double saturationScore;
+
+  /// Inverse saturation score; null when no demand is on record for the crop
+  /// — the signal is then left out of [score] rather than guessed.
+  final double? saturationScore;
   final double profitabilityScore;
   final SaturationResult saturation;
 
@@ -168,7 +171,7 @@ class RecommendationEngine {
     required List<CropDeclaration> allDeclarations,
     Season? season,
     String? barangay,
-    Map<String, DemandFigure>? demandOverrides,
+    Map<String, DemandFigure>? demand,
     Map<String, CropCalibration>? calibration,
     AgronomyDataset agronomy = AgronomyDataset.empty,
     SaturationWindow? window,
@@ -217,19 +220,28 @@ class RecommendationEngine {
       final saturation = SaturationEngine.forCrop(
         cropId: crop.id,
         declarations: allDeclarations,
-        demandOverride: demandOverrides?[crop.id],
+        demand: demand?[crop.id],
         window: window,
       );
-      // Lower saturation index → higher score. Clamp index to [0, 2].
-      final satScore = (1 - (saturation.index.clamp(0, 2) / 2)).clamp(0.0, 1.0);
+      // Lower saturation index → higher score. Clamp index to [0, 2]. With no
+      // demand on record there is no index to score.
+      final index = saturation.index;
+      final satScore = index == null
+          ? null
+          : (1 - (index.clamp(0, 2) / 2)).clamp(0.0, 1.0);
 
       final netPerHa = netPerHaByCrop[crop.id] ?? 0;
       final profitScore = (netPerHa / maxNet).clamp(0.0, 1.0);
 
-      final score = suitabilityScore * wSuitability +
+      // An unscored signal is left out and the remaining weights rescaled,
+      // so a crop is neither rewarded nor punished for missing demand data.
+      final weighted = suitabilityScore * wSuitability +
           seasonScore * wSeason +
-          satScore * wSaturation +
+          (satScore ?? 0) * wSaturation +
           profitScore * wProfit;
+      final score = satScore == null
+          ? weighted / (wSuitability + wSeason + wProfit)
+          : weighted;
 
       final attainableYield = cal?.meanYieldKgPerHa ?? crop.baselineYieldPerHa;
       final expectedYield = attainableYield * suitabilityScore;
@@ -288,10 +300,15 @@ class RecommendationEngine {
     // exists to warn about.
     final satHigh = rec.saturation.level == SaturationLevel.high;
     final satModerate = rec.saturation.level == SaturationLevel.moderate;
-    if (satHigh) {
+    final satUnrated = !rec.saturation.isRated;
+    if (satUnrated) {
+      reasons.add('No buyer demand for ${rec.crop.name} is on record for the '
+          'next ${rec.saturation.window.days} days, so oversupply risk cannot '
+          'be judged — ask your cooperative or technician to record it.');
+    } else if (satHigh) {
       reasons.add(
           'Oversupply risk is high — ${rec.crop.name} supply is already '
-          '${rec.saturation.index.toStringAsFixed(2)}× local demand.');
+          '${rec.saturation.index!.toStringAsFixed(2)}× recorded demand.');
     } else if (satModerate) {
       reasons.add('Supply and demand for ${rec.crop.name} are near balance.');
     } else {
@@ -324,6 +341,9 @@ class RecommendationEngine {
     // signals and require two to downgrade.
     final softFlags = [
       satModerate,
+      // Unknown demand is not evidence of a glut, but it is not evidence of
+      // room in the market either.
+      satUnrated,
       band == SuitabilityBand.moderate,
       band == SuitabilityBand.marginal,
       !inSeason,
@@ -431,15 +451,14 @@ class RecommendationEngine {
           '${suitability.barangay} (${suitability.percent}% of attainable yield)');
     }
     switch (saturation.level) {
+      case null:
+        parts.add('no buyer demand on record, so oversupply was not scored');
       case SaturationLevel.low:
         parts.add('low local saturation (room in the market)');
-        break;
       case SaturationLevel.moderate:
         parts.add('balanced supply vs demand');
-        break;
       case SaturationLevel.high:
         parts.add('HIGH oversupply risk — consider an alternative');
-        break;
     }
     if (farm != null && farm.previousCrops.contains(crop.id)) {
       parts.add('you have grown it before');

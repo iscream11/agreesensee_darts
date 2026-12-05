@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/constants/app_constants.dart';
 import '../../core/logic/harvest_sync_engine.dart';
 import '../../core/logic/recommendation_engine.dart';
 import '../../core/theme/app_colors.dart';
@@ -10,7 +11,9 @@ import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/section_card.dart';
 import '../../core/widgets/status_chip.dart';
 import '../../models/enums.dart';
+import '../../providers/auth_controller.dart';
 import '../../providers/data_providers.dart';
+import '../shared/record_breakdown.dart';
 import 'market_outlook_tab.dart';
 import 'suitability_screen.dart';
 
@@ -134,11 +137,12 @@ class _SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
-        child: Text(text,
-            style: Theme.of(context)
-                .textTheme
-                .titleMedium
-                ?.copyWith(fontWeight: FontWeight.w800)),
+        child: Text(
+          text,
+          style: Theme.of(
+            context,
+          ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
+        ),
       );
 }
 
@@ -177,7 +181,7 @@ class _RecommendationCard extends StatelessWidget {
                     ],
                   ),
                 ),
-                StatusChip.saturation(rec.saturation.level, dense: true),
+                _SaturationChip(rec: rec),
               ],
             ),
             const SizedBox(height: 12),
@@ -201,9 +205,10 @@ class _RecommendationCard extends StatelessWidget {
                     label:
                         '≈ ${(rec.expectedYieldPerHa / 1000).toStringAsFixed(1)} t/ha'),
                 _Pill(
-                    icon: Icons.sell_outlined,
-                    label:
-                        '₱${rec.baselinePricePerKg.toStringAsFixed(2)}/kg'),
+                  icon: Icons.sell_outlined,
+                  label:
+                      '₱${rec.baselinePricePerKg.toStringAsFixed(2)}/kg reference',
+                ),
                 _Pill(
                     icon: Icons.schedule,
                     label: '${rec.crop.growthDurationDays}-day cycle'),
@@ -212,6 +217,30 @@ class _RecommendationCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// The crop's municipal saturation level — or "Not rated" when no demand is
+/// on record — opening the plantings and demand records behind it.
+class _SaturationChip extends ConsumerWidget {
+  const _SaturationChip({required this.rec});
+  final CropRecommendation rec;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final level = rec.saturation.level;
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => openSaturationBreakdown(
+        context,
+        cropId: rec.crop.id,
+        identity: FarmerIdentity.anonymous,
+        viewerFarmerId: ref.read(farmerContextProvider)?.id,
+      ),
+      child: level == null
+          ? const NotRatedChip()
+          : StatusChip.saturation(level, dense: true),
     );
   }
 }
@@ -247,19 +276,25 @@ class _SignalBars extends StatelessWidget {
   final CropRecommendation rec;
   @override
   Widget build(BuildContext context) {
-    Widget bar(String label, double value, Color color) => Padding(
+    // A null score is a signal that could not be measured (no demand on
+    // record): its bar stays empty and says so instead of showing a number.
+    Widget bar(String label, double? value, Color color) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
           child: Row(
             children: [
               SizedBox(
-                  width: 78,
-                  child: Text(label,
-                      style: const TextStyle(fontSize: 11))),
-              Expanded(child: RatioBar(value: value, color: color, height: 7)),
+                width: 78,
+                child: Text(label, style: const TextStyle(fontSize: 11)),
+              ),
+              Expanded(
+                child: RatioBar(value: value ?? 0, color: color, height: 7),
+              ),
               const SizedBox(width: 8),
-              Text('${(value * 100).round()}%',
-                  style: const TextStyle(
-                      fontSize: 11, fontWeight: FontWeight.w600)),
+              Text(
+                value == null ? 'Not rated' : '${(value * 100).round()}%',
+                style:
+                    const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
+              ),
             ],
           ),
         );
@@ -339,6 +374,16 @@ class _HarvestSyncTab extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final peaks = ref.watch(harvestPeaksProvider);
     final suggestions = ref.watch(harvestSuggestionsProvider);
+    final viewerId = ref.watch(farmerContextProvider)?.id;
+    const threshold = AppConstants.harvestCongestionThreshold;
+
+    void open(HarvestPeak p) => openDeclarationBreakdown(
+          context,
+          title: '${p.cropName} harvests, ${p.weekLabel}',
+          scope: p.scope,
+          identity: FarmerIdentity.anonymous,
+          viewerFarmerId: viewerId,
+        );
 
     return RefreshIndicator(
       onRefresh: () async => ref.invalidate(allDeclarationsProvider),
@@ -347,6 +392,7 @@ class _HarvestSyncTab extends ConsumerWidget {
         onRetry: () => ref.invalidate(harvestPeaksProvider),
         data: (peakList) {
           final congested = peakList.where((p) => p.isCongested).toList();
+          final withHarvest = peakList.where((p) => !p.supply.isEmpty).toList();
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
@@ -356,25 +402,42 @@ class _HarvestSyncTab extends ConsumerWidget {
                 icon: Icons.sync,
                 child: Text(
                   congested.isEmpty
-                      ? 'No congested harvest windows detected. Your planned harvests are well spread across the calendar.'
-                      : '${congested.length} crowded harvest window(s) detected. Staggering your planting can protect prices.',
+                      ? 'No upcoming week has $threshold or more farmers '
+                          'harvesting the same crop (all barangays).'
+                      : '${congested.length} upcoming week(s) have '
+                          '$threshold or more farmers harvesting the same '
+                          'crop. Staggering your planting can protect prices.',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
               ),
               const SizedBox(height: 12),
-              suggestions.maybeWhen(
-                orElse: () => const SizedBox.shrink(),
+              AsyncValueView(
+                value: suggestions,
+                onRetry: () => ref.invalidate(harvestSuggestionsProvider),
+                loading: const SizedBox.shrink(),
                 data: (list) => Column(
-                    children: [for (final s in list) _SuggestionCard(s: s)]),
+                  children: [
+                    for (final s in list)
+                      _SuggestionCard(s: s, onTap: () => open(s.peak)),
+                  ],
+                ),
               ),
               _SectionTitle('Upcoming harvest peaks'),
-              ...peakList
-                  .where((p) => p.volumeTons > 0)
-                  .map((p) => _PeakTile(peak: p)),
-              if (peakList.where((p) => p.volumeTons > 0).isEmpty)
+              for (final p in withHarvest)
+                _PeakTile(
+                  key: ValueKey(
+                    'peak-${p.cropId}-${p.weekStart.toIso8601String()}',
+                  ),
+                  peak: p,
+                  onTap: () => open(p),
+                ),
+              if (withHarvest.isEmpty)
                 const Padding(
                   padding: EdgeInsets.all(12),
-                  child: Text('No upcoming harvests recorded yet.'),
+                  child: Text(
+                    'No standing planting is expected to harvest '
+                    'from this week on.',
+                  ),
                 ),
             ],
           );
@@ -385,37 +448,47 @@ class _HarvestSyncTab extends ConsumerWidget {
 }
 
 class _SuggestionCard extends StatelessWidget {
-  const _SuggestionCard({required this.s});
+  const _SuggestionCard({required this.s, required this.onTap});
   final SyncSuggestion s;
+  final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       color: AppColors.riskHigh.withValues(alpha: 0.06),
+      clipBehavior: Clip.antiAlias,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
         side: BorderSide(color: AppColors.riskHigh.withValues(alpha: 0.4)),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Icon(Icons.warning_amber, color: AppColors.riskHigh),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('${s.peak.cropName} • ${s.peak.weekLabel}',
-                      style: const TextStyle(fontWeight: FontWeight.w800)),
-                  const SizedBox(height: 4),
-                  Text(s.message,
-                      style: Theme.of(context).textTheme.bodySmall),
-                ],
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(Icons.warning_amber, color: AppColors.riskHigh),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '${s.peak.cropName} • ${s.peak.weekLabel}',
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      s.message,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+              const Icon(Icons.chevron_right),
+            ],
+          ),
         ),
       ),
     );
@@ -423,14 +496,16 @@ class _SuggestionCard extends StatelessWidget {
 }
 
 class _PeakTile extends StatelessWidget {
-  const _PeakTile({required this.peak});
+  const _PeakTile({super.key, required this.peak, required this.onTap});
   final HarvestPeak peak;
+  final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
     final color = peak.isCongested ? AppColors.riskHigh : AppColors.success;
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: ListTile(
+        onTap: onTap,
         leading: CircleAvatar(
           backgroundColor: color.withValues(alpha: 0.12),
           child: Icon(peak.isCongested ? Icons.priority_high : Icons.event,
@@ -439,11 +514,23 @@ class _PeakTile extends StatelessWidget {
         title: Text('${peak.cropName} • ${Fmt.tons(peak.volumeTons)}',
             style: const TextStyle(fontWeight: FontWeight.w700)),
         subtitle: Text(
-            'Week of ${Fmt.dateShort(peak.weekStart)} • ${peak.farmerCount} farmer(s)'),
-        trailing: peak.isCongested
-            ? const StatusChip(
-                label: 'Congested', color: AppColors.riskHigh, dense: true)
-            : null,
+          'Week of ${Fmt.dateShort(peak.weekStart)} • ${peak.farmerCount} '
+          'farmer${peak.farmerCount == 1 ? '' : 's'} • '
+          '${peak.supply.declarationCount} '
+          'planting${peak.supply.declarationCount == 1 ? '' : 's'}',
+        ),
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (peak.isCongested)
+              const StatusChip(
+                label: 'Congested',
+                color: AppColors.riskHigh,
+                dense: true,
+              ),
+            const Icon(Icons.chevron_right),
+          ],
+        ),
       ),
     );
   }

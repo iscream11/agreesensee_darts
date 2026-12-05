@@ -4,6 +4,7 @@ import '../core/constants/app_constants.dart';
 import '../core/logic/crop_calendar_engine.dart';
 import '../core/logic/harvest_sync_engine.dart';
 import '../core/logic/recommendation_engine.dart';
+import '../core/logic/record_scope.dart';
 import '../core/logic/registry_audit.dart';
 import '../core/logic/saturation_engine.dart';
 import '../core/logic/suitability_engine.dart';
@@ -197,6 +198,97 @@ final registrySummaryProvider =
 final allFarmsProvider = FutureProvider.autoDispose<List<Farm>>((ref) async {
   return ref.watch(farmRepositoryProvider).all();
 });
+
+/// Every record a drill-down resolves names and links from, read together so
+/// a breakdown screen is either fully loaded, still loading, or failed —
+/// never half-filled with records that have not arrived yet.
+class RecordsSnapshot {
+  RecordsSnapshot({
+    required this.farmers,
+    required this.staff,
+    required this.farms,
+    required this.declarations,
+    required this.reports,
+    required this.bagsakans,
+  })  : farmerById = {for (final f in farmers) f.id: f},
+        staffById = {for (final s in staff) s.id: s},
+        farmById = {for (final f in farms) f.id: f},
+        declarationById = {for (final d in declarations) d.id: d},
+        bagsakanById = {for (final b in bagsakans) b.id: b};
+
+  final List<Profile> farmers;
+  final List<Profile> staff;
+  final List<Farm> farms;
+  final List<CropDeclaration> declarations;
+  final List<ProductionReport> reports;
+  final List<Bagsakan> bagsakans;
+
+  final Map<String, Profile> farmerById;
+  final Map<String, Profile> staffById;
+  final Map<String, Farm> farmById;
+  final Map<String, CropDeclaration> declarationById;
+  final Map<String, Bagsakan> bagsakanById;
+}
+
+final recordsSnapshotProvider =
+    FutureProvider.autoDispose<RecordsSnapshot>((ref) async {
+  final (farmers, staff, farms, declarations, reports, bagsakans) = await (
+    ref.watch(allFarmersProvider.future),
+    ref.watch(allStaffProvider.future),
+    ref.watch(allFarmsProvider.future),
+    ref.watch(allDeclarationsProvider.future),
+    ref.watch(allProductionReportsProvider.future),
+    ref.watch(bagsakansProvider.future),
+  ).wait;
+  return RecordsSnapshot(
+    farmers: farmers,
+    staff: staff,
+    farms: farms,
+    declarations: declarations,
+    reports: reports,
+    bagsakans: bagsakans,
+  );
+});
+
+/// The signed-in cooperative's member farmers: farmer accounts whose
+/// `cooperative_id` is this cooperative. Counted from the accounts, not from
+/// the `member_count` typed on the cooperative's record.
+final cooperativeMembersProvider =
+    FutureProvider.autoDispose<CooperativeMembers?>((ref) async {
+  final coop = await ref.watch(cooperativeProvider.future);
+  if (coop == null) return null;
+  final farmers = await ref.watch(allFarmersProvider.future);
+  final scope =
+      FarmerScope(cooperativeId: coop.id, cooperativeName: coop.name);
+  return CooperativeMembers(
+    cooperative: coop,
+    scope: scope,
+    members: scope.select(farmers),
+  );
+});
+
+/// A cooperative and the member accounts on record.
+class CooperativeMembers {
+  const CooperativeMembers({
+    required this.cooperative,
+    required this.scope,
+    required this.members,
+  });
+
+  final Cooperative cooperative;
+  final FarmerScope scope;
+  final List<Profile> members;
+
+  Set<String> get memberIds => {for (final m in members) m.id};
+
+  /// "members of Tubungan Vegetable Growers Association".
+  String get groupLabel => 'members of ${cooperative.name}';
+
+  /// The member count typed on the cooperative's record, when it disagrees
+  /// with the member accounts on record; null when they agree.
+  int? get recordedCountMismatch =>
+      cooperative.memberCount == members.length ? null : cooperative.memberCount;
+}
 
 /// Farms owned by a specific farmer ID (used when a technician encodes on
 /// behalf of a farmer).
@@ -408,96 +500,64 @@ final saturationWindowProvider = Provider<SaturationWindow>(
   (ref) => SaturationWindow.next(SaturationEngine.defaultWindowDays),
 );
 
-/// Crop id → the demand figure the Saturation Index divides by, resolved in
-/// precedence order:
-///   1. demand cooperatives have actually declared for the current period
-///   2. the municipal monthly baseline for the current month
-///   3. the bundled catalog constant
+/// Crop id → the demand the Saturation Index divides by: what cooperatives
+/// recorded in `demand_signals` for the window, each commitment pro-rated to
+/// the days it overlaps the window ([DemandFigure.fromSignals]).
 ///
-/// Carrying the source through means the UI can say *whose* demand this is,
-/// rather than presenting an unattributable number.
+/// Only recorded demand counts. A crop nobody recorded demand for gets
+/// [DemandFigure.none] and is shown as *not rated* — the synthetic planning
+/// baseline and the catalog constant are never put in its place.
 final demandFiguresProvider =
     FutureProvider.autoDispose<Map<String, DemandFigure>>((ref) async {
-  final calibration = ref.watch(calibrationProvider);
   final signals = await ref.watch(allDemandSignalsProvider.future);
   final window = ref.watch(saturationWindowProvider);
-
-  // A cooperative's commitment counts only for the days it actually overlaps
-  // the window, pro-rated — a 12-month contract is not 12 months of demand
-  // inside a 90-day horizon.
-  final declared = <String, double>{};
-  final contributors = <String, Set<String>>{};
-  for (final s in signals) {
-    final overlap = window.overlapDays(s.periodStart, s.periodEnd);
-    if (overlap <= 0) continue;
-    final share = s.demandTons * overlap / s.durationDays;
-    declared[s.cropId] = (declared[s.cropId] ?? 0) + share;
-    contributors.putIfAbsent(s.cropId, () => {}).add(s.cooperativeId);
-  }
-
-  final figures = <String, DemandFigure>{};
   final cropIds = <String>{
     ...CropCatalog.crops.map((c) => c.id),
-    ...calibration.keys,
-    ...declared.keys,
+    ...signals.map((s) => s.cropId),
   };
-
-  for (final cropId in cropIds) {
-    final cal = calibration[cropId];
-    final baseline = cal != null
-        ? cal.demandBetween(window.start, window.end)
-        : CropCatalog.byIdOrFirst(cropId).projectedDemandTons *
-            window.days /
-            365;
-    final baselineSource =
-        cal != null ? DemandSource.baseline : DemandSource.catalog;
-    final coop = declared[cropId] ?? 0;
-
-    // A cooperative states *its own* absorption, which is a subset of the
-    // market — the municipal baseline already covers bagsakan throughput to
-    // the wider region. So a commitment can only raise the denominator, never
-    // shrink it: one association declaring 25 t does not mean the municipality
-    // only wants 25 t.
-    if (coop > baseline) {
-      figures[cropId] = DemandFigure(
-        tons: coop,
-        source: DemandSource.cooperative,
-        contributorCount: contributors[cropId]?.length ?? 0,
-      );
-    } else {
-      figures[cropId] = DemandFigure(
-        tons: baseline,
-        source: baselineSource,
-      );
-    }
-  }
-  return figures;
+  return {
+    for (final cropId in cropIds)
+      cropId: DemandFigure.fromSignals(
+          cropId: cropId, signals: signals, window: window),
+  };
 });
 
 // ── Derived analytics ────────────────────────────────────────────────────────
 
-/// Market Saturation Index for every crop, sorted by risk (descending).
+/// Market Saturation Index for every crop: rated crops by risk (descending),
+/// then crops with no demand on record.
 final saturationProvider =
     FutureProvider.autoDispose<List<SaturationResult>>((ref) async {
   final declarations = await ref.watch(allDeclarationsProvider.future);
   final demand = await ref.watch(demandFiguresProvider.future);
   return SaturationEngine.forAllCrops(
     declarations,
-    demandOverrides: demand,
+    demand: demand,
     window: ref.watch(saturationWindowProvider),
   );
 });
 
-/// Crop × month saturation grid over the next 12 months — the heat map.
+/// The saturation result for one crop — the record behind a crop's
+/// supply-vs-demand figure, for its drill-down.
+final saturationForCropProvider = FutureProvider.autoDispose
+    .family<SaturationResult?, String>((ref, cropId) async {
+  final all = await ref.watch(saturationProvider.future);
+  for (final r in all) {
+    if (r.cropId == cropId) return r;
+  }
+  return null;
+});
+
+/// Crop × month saturation grid over the next 12 months — the heat map. Each
+/// month is compared with the demand cooperatives recorded for that month.
 final saturationMatrixProvider =
     FutureProvider.autoDispose<SaturationMatrix>((ref) async {
   final declarations = await ref.watch(allDeclarationsProvider.future);
-  final calibration = ref.watch(calibrationProvider);
+  final signals = await ref.watch(allDemandSignalsProvider.future);
   return SaturationEngine.monthlyMatrix(
     declarations: declarations,
-    monthlyDemand: (cropId, month) =>
-        calibration[cropId]?.demandForMonth(month) ??
-        CropCatalog.byIdOrFirst(cropId).projectedDemandTons / 12,
+    demandFor: (cropId, month) => DemandFigure.fromSignals(
+        cropId: cropId, signals: signals, window: month),
   );
 });
 
@@ -508,11 +568,13 @@ final supplyByBarangayProvider =
   return SaturationEngine.supplyByBarangay(declarations);
 });
 
-/// Harvest peaks (crop × ISO week) across the municipality.
+/// Upcoming harvest peaks (crop × ISO week, from this week on) across the
+/// municipality. Weeks already over are not upcoming and cannot be
+/// staggered, so they are left out.
 final harvestPeaksProvider =
     FutureProvider.autoDispose<List<HarvestPeak>>((ref) async {
   final declarations = await ref.watch(allDeclarationsProvider.future);
-  return HarvestSyncEngine.peaks(declarations);
+  return HarvestSyncEngine.peaks(declarations, from: DateTime.now());
 });
 
 /// Staggering suggestions for congested harvest windows.
@@ -534,7 +596,7 @@ final recommendationsProvider =
     allDeclarations: declarations,
     season: Season.forMonth(DateTime.now().month),
     barangay: farm?.barangay ?? profile?.barangay,
-    demandOverrides: demand,
+    demand: demand,
     calibration: ref.watch(calibrationProvider),
     agronomy: ref.watch(agronomyDatasetProvider),
     window: ref.watch(saturationWindowProvider),
@@ -552,7 +614,7 @@ final recommendationsForBarangayProvider = FutureProvider.autoDispose
     allDeclarations: declarations,
     season: Season.forMonth(DateTime.now().month),
     barangay: barangay,
-    demandOverrides: demand,
+    demand: demand,
     calibration: ref.watch(calibrationProvider),
     agronomy: ref.watch(agronomyDatasetProvider),
     window: ref.watch(saturationWindowProvider),

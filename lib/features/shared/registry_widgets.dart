@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/logic/record_scope.dart';
 import '../../core/logic/registry_audit.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
@@ -14,6 +15,8 @@ import '../../models/enums.dart';
 import '../../models/profile.dart';
 import '../../providers/core_providers.dart';
 import '../../providers/data_providers.dart';
+import 'bagsakan_supply_widgets.dart' show OpenFarmer;
+import 'record_breakdown.dart';
 
 /// How a farmer's account is identified in a list or banner: the RSBSA number,
 /// else the provisional reference labelled as what it is, else neither.
@@ -45,11 +48,22 @@ bool matchesFarmerNumber(Profile farmer, String query) {
 /// Registry KPIs rendered identically in the Technician dashboard and the
 /// MAO/Admin overview. Every figure is a count or sum of records returned by
 /// [registrySummaryProvider]; captions say exactly what is counted.
+///
+/// Each tile opens the records its value is counted from, with the same
+/// scope [RegistryAudit] counted it with.
 class RegistryMetricGrid extends StatelessWidget {
-  const RegistryMetricGrid({super.key, required this.summary, this.columns = 2});
+  const RegistryMetricGrid({
+    super.key,
+    required this.summary,
+    this.columns = 2,
+    this.onOpenFarmer,
+  });
 
   final RegistrySummary summary;
   final int columns;
+
+  /// Opens a farmer from a drill-down list in the portal's own view.
+  final OpenFarmer? onOpenFarmer;
 
   @override
   Widget build(BuildContext context) {
@@ -58,6 +72,7 @@ class RegistryMetricGrid extends StatelessWidget {
       columns: columns,
       children: [
         MetricTile(
+          key: const ValueKey('registry-tile-farmers'),
           label: 'Registered farmers',
           value: '${s.farmerCount}',
           icon: Icons.groups,
@@ -66,26 +81,49 @@ class RegistryMetricGrid extends StatelessWidget {
               '${s.verification(AccountVerification.pending)} pending • '
               '${s.verification(AccountVerification.unverified)} unverified'
               '${s.verification(AccountVerification.rejected) > 0 ? ' • ${s.verification(AccountVerification.rejected)} rejected' : ''}',
+          onTap: () => openFarmerBreakdown(
+            context,
+            title: 'Registered farmers',
+            scope: const FarmerScope(),
+            onOpenFarmer: onOpenFarmer,
+          ),
         ),
         MetricTile(
+          key: const ValueKey('registry-tile-farms'),
           label: 'Farms on record',
           value: '${s.farmCount}',
           icon: Icons.landscape_outlined,
           color: AppColors.secondary,
           caption: '${Fmt.area(s.farmAreaHa)} total'
               '${s.farmersWithoutFarm > 0 ? ' • ${s.farmersWithoutFarm} farmer${s.farmersWithoutFarm == 1 ? '' : 's'} without a farm' : ''}',
+          onTap: () => openFarmBreakdown(
+            context,
+            title: 'Farms on record',
+            scope: const FarmScope(),
+            onOpenFarmer: onOpenFarmer,
+          ),
         ),
         MetricTile(
+          key: const ValueKey('registry-tile-plantings'),
           label: 'Active plantings',
           value: '${s.activeDeclarations}',
           icon: Icons.grass,
           color: AppColors.info,
-          caption: '${Fmt.area(s.activeAreaHa)} • '
+          caption: '${s.activeFarmerCount} '
+              'farmer${s.activeFarmerCount == 1 ? '' : 's'} • '
+              '${Fmt.area(s.activeAreaHa)} • '
               '${Fmt.tons(s.activeExpectedYieldKg / 1000)} expected • '
               '${s.declarationsEncodedByStaff} of ${s.declarationCount} '
               'declarations encoded by staff',
+          onTap: () => openDeclarationBreakdown(
+            context,
+            title: 'Active plantings',
+            scope: const DeclarationScope.standing(),
+            onOpenFarmer: onOpenFarmer,
+          ),
         ),
         MetricTile(
+          key: const ValueKey('registry-tile-reports'),
           label: 'Harvest reports',
           value: '${s.harvestReportCount}',
           icon: Icons.local_shipping,
@@ -93,6 +131,12 @@ class RegistryMetricGrid extends StatelessWidget {
           caption: '${Fmt.tons(s.harvestedKg / 1000)} harvested • '
               '${s.bagsakanDeliveryCount} sold to a bagsakan '
               '(${Fmt.tons(s.bagsakanDeliveredKg / 1000)})',
+          onTap: () => openHarvestReportBreakdown(
+            context,
+            title: 'Harvest reports',
+            scope: const HarvestReportScope(),
+            onOpenFarmer: onOpenFarmer,
+          ),
         ),
       ],
     );

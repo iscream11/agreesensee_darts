@@ -5,6 +5,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/provisional_reference.dart';
 import '../../core/utils/rsbsa.dart';
+import '../../core/widgets/async_value_view.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/metric_tile.dart';
 import '../../core/widgets/section_card.dart';
@@ -35,24 +36,32 @@ class AdminFarmerDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final farmersAsync = ref.watch(allFarmersProvider);
-    final staff = ref.watch(allStaffProvider).valueOrNull ?? const [];
-    final staffById = {for (final s in staff) s.id: s};
-    final farms = (ref.watch(allFarmsProvider).valueOrNull ?? const [])
-        .where((f) => f.ownerId == farmerId)
-        .toList();
-    final declarations =
-        (ref.watch(allDeclarationsProvider).valueOrNull ?? const [])
-            .where((d) => d.farmerId == farmerId)
-            .toList()
-          ..sort((a, b) => b.plantingDate.compareTo(a.plantingDate));
-    final reports =
-        (ref.watch(allProductionReportsProvider).valueOrNull ?? const [])
-            .where((r) => r.farmerId == farmerId)
-            .toList()
-          ..sort((a, b) => b.harvestedOn.compareTo(a.harvestedOn));
-    final bagsakans = ref.watch(bagsakansProvider).valueOrNull ?? const [];
-    final bagsakanById = {for (final b in bagsakans) b.id: b};
+    // Every record this page counts from, loaded together: until all of them
+    // have arrived the page shows loading (or the error), never a farmer with
+    // zero farms or plantings that simply have not loaded yet.
+    final snapAsync = ref.watch(recordsSnapshotProvider);
+    final snap = snapAsync.valueOrNull;
+    if (snap == null) {
+      return Scaffold(
+        appBar: AppBar(title: const Text('Farmer record')),
+        body: AsyncValueView(
+          value: snapAsync,
+          onRetry: () => invalidateRegistry(ref),
+          data: (_) => const SizedBox.shrink(),
+        ),
+      );
+    }
+    final staffById = snap.staffById;
+    final farms = snap.farms.where((f) => f.ownerId == farmerId).toList();
+    final declarations = snap.declarations
+        .where((d) => d.farmerId == farmerId)
+        .toList()
+      ..sort((a, b) => b.plantingDate.compareTo(a.plantingDate));
+    final reports = snap.reports
+        .where((r) => r.farmerId == farmerId)
+        .toList()
+      ..sort((a, b) => b.harvestedOn.compareTo(a.harvestedOn));
+    final bagsakanById = snap.bagsakanById;
     final coops = ref.watch(allCooperativesProvider).valueOrNull ?? const [];
     final coopById = {for (final c in coops) c.id: c};
     final issues = ref
@@ -61,10 +70,7 @@ class AdminFarmerDetailScreen extends ConsumerWidget {
             ?.issuesForFarmer(farmerId) ??
         const [];
 
-    Profile? farmer;
-    for (final f in farmersAsync.valueOrNull ?? const <Profile>[]) {
-      if (f.id == farmerId) farmer = f;
-    }
+    final Profile? farmer = snap.farmerById[farmerId];
 
     String who(String? id) {
       if (id == null) {
@@ -77,14 +83,12 @@ class AdminFarmerDetailScreen extends ConsumerWidget {
     if (farmer == null) {
       return Scaffold(
         appBar: AppBar(title: const Text('Farmer record')),
-        body: farmersAsync.isLoading
-            ? const Center(child: CircularProgressIndicator())
-            : EmptyState(
-                icon: Icons.person_off_outlined,
-                title: 'Farmer account not found',
-                message: 'No farmer account with id $farmerId exists. It may '
-                    'have been deleted.',
-              ),
+        body: EmptyState(
+          icon: Icons.person_off_outlined,
+          title: 'Farmer account not found',
+          message: 'No farmer account with id $farmerId exists. It may '
+              'have been deleted.',
+        ),
       );
     }
     final f = farmer;

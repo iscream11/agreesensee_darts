@@ -53,11 +53,14 @@ class _ProductionReportSheetState
   @override
   void initState() {
     super.initState();
-    // Pre-fill with the declaration's projections as a starting point.
+    // Pre-fill with the declaration's projections as a starting point. With
+    // no projected price on record the price is left blank for the farmer to
+    // enter — a catalog price must never be saved as an actual sale price.
     _yield = TextEditingController(
         text: widget.declaration.expectedYieldKg.toStringAsFixed(0));
+    final price = widget.declaration.projectedPricePerKg;
     _price = TextEditingController(
-        text: widget.declaration.effectivePricePerKg.toStringAsFixed(0));
+        text: price == null ? '' : price.toStringAsFixed(0));
     _bagsakanId = widget.declaration.bagsakanId;
     _bagsakanInitialized = _bagsakanId != null;
   }

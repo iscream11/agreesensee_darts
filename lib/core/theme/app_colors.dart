@@ -15,6 +15,9 @@ class AppColors {
   static const Color riskModerate = Color(0xFFF9A825);
   static const Color riskHigh = Color(0xFFC62828);
 
+  /// A crop with no demand on record: there is no ratio to colour by risk.
+  static const Color notRated = Color(0xFF616161);
+
   // Status signal colors.
   static const Color success = Color(0xFF2E7D32);
   static const Color warning = Color(0xFFEF6C00);

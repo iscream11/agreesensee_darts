@@ -110,8 +110,8 @@ class CropProfile {
   /// Average farmgate price per kilogram (PHP).
   final double baselinePricePerKg;
 
-  /// Projected municipal market demand in metric tons for the season — the
-  /// denominator of the Market Saturation Index.
+  /// Catalog estimate of municipal market demand for the season (tons). A
+  /// planning reference only: the Saturation Index divides by recorded demand.
   final double projectedDemandTons;
 
   /// Crop ids that intercrop well with this crop (mix-and-match strategy).

@@ -179,12 +179,11 @@ class CropDeclaration extends Equatable {
   /// Expected yield expressed in metric tons (for supply aggregation).
   double get expectedYieldTons => expectedYieldKg / 1000.0;
 
-  /// Resolved price/kg: the price captured at declaration, or the catalog
-  /// baseline if this row predates price capture.
-  double get effectivePricePerKg =>
-      projectedPricePerKg ?? CropCatalog.byIdOrFirst(cropId).baselinePricePerKg;
-
-  double get projectedRevenue => expectedYieldKg * effectivePricePerKg;
+  /// Expected yield × the price recorded at declaration. Null when this row
+  /// has no projected price on record — no catalog price is put in its place.
+  double? get projectedRevenue => projectedPricePerKg == null
+      ? null
+      : expectedYieldKg * projectedPricePerKg!;
 
   /// Day 0 of the crop calendar — the seedbed date when the crop is raised from
   /// seedlings, otherwise the direct-sowing date.

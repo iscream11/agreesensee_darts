@@ -85,7 +85,10 @@ class TechDashboardScreen extends ConsumerWidget {
                     AsyncValueView(
                       value: registryAsync,
                       onRetry: () => ref.invalidate(registrySummaryProvider),
-                      data: (s) => RegistryMetricGrid(summary: s),
+                      data: (s) => RegistryMetricGrid(
+                        summary: s,
+                        onOpenFarmer: openFarmerWorkspace,
+                      ),
                     ),
                     const SizedBox(height: 16),
                     if (registryAsync.valueOrNull != null) ...[

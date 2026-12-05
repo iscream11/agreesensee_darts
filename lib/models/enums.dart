@@ -103,10 +103,14 @@ enum SuitabilityBand {
 
 /// Where the demand figure behind a Market Saturation Index came from. Shown in
 /// the UI so the number is defensible rather than anonymous.
+///
+/// Only demand someone recorded counts. The bundled planning baseline
+/// (`assets/data/demand_baselines.json`) is synthetic, and the crop catalog's
+/// demand constant is a placeholder, so neither is ever presented as demand:
+/// a crop with no recorded demand is [notRecorded] and is not rated.
 enum DemandSource {
   cooperative('cooperative', 'Declared by cooperatives'),
-  baseline('baseline', 'Municipal monthly baseline'),
-  catalog('catalog', 'Catalog fallback');
+  notRecorded('not_recorded', 'No demand on record');
 
   const DemandSource(this.wire, this.label);
   final String wire;

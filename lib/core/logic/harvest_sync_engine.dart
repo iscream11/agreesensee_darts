@@ -1,27 +1,52 @@
 import '../../models/crop_declaration.dart';
 import '../constants/app_constants.dart';
 import '../utils/formatters.dart';
+import 'record_scope.dart';
+import 'saturation_engine.dart' show SaturationWindow;
 
-/// Aggregated harvest volume for one crop within one ISO week.
+/// The standing plantings of one crop expected to harvest in one ISO week
+/// (Monday–Sunday), and their totals.
+///
+/// Every figure is derived from [supply], which holds exactly the
+/// declarations [scope] counts, so "5 farmers" here is the number of distinct
+/// farmers in the list a drill-down shows.
 class HarvestPeak {
-  const HarvestPeak({
+  HarvestPeak({
     required this.cropId,
-    required this.weekLabel,
-    required this.weekStart,
-    required this.farmerCount,
-    required this.volumeTons,
-    required this.isCongested,
-  });
+    required DateTime weekStart,
+    required List<CropDeclaration> declarations,
+    this.threshold = AppConstants.harvestCongestionThreshold,
+  })  : weekStart = DateTime(weekStart.year, weekStart.month, weekStart.day),
+        supply = DeclarationTally(declarations);
 
   final String cropId;
-  final String weekLabel;
   final DateTime weekStart;
-  final int farmerCount;
-  final double volumeTons;
+  final DeclarationTally supply;
+
+  /// Farmers in one week at or above which the week is congested.
+  final int threshold;
+
+  /// Monday to Sunday of this week.
+  SaturationWindow get week => SaturationWindow.week(weekStart);
+
+  /// The counting rule: standing plantings of [cropId] harvesting this week.
+  DeclarationScope get scope =>
+      DeclarationScope.standing(cropId: cropId, harvestWindow: week);
+
+  String get weekLabel => Fmt.isoWeekLabel(weekStart);
+
+  /// Distinct farmers harvesting this crop this week.
+  int get farmerCount => supply.farmerCount;
+
+  double get volumeTons => supply.expectedYieldTons;
 
   /// True when the number of farmers harvesting this crop this week meets or
   /// exceeds the congestion threshold (risk of simultaneous market dumping).
-  final bool isCongested;
+  bool get isCongested => farmerCount >= threshold;
+
+  /// Whether the week ended before [day].
+  bool endedBefore(DateTime day) =>
+      week.end.isBefore(DateTime(day.year, day.month, day.day));
 
   String get cropName => CropCatalog.nameFor(cropId);
 }
@@ -59,48 +84,53 @@ class HarvestSyncEngine {
     return d.subtract(Duration(days: d.weekday - 1));
   }
 
-  /// Bucket active declarations by crop × harvest week and flag congestion.
+  /// Bucket standing declarations ([DeclarationScope.standing]) by crop ×
+  /// harvest week and flag congestion.
+  ///
+  /// With [from], weeks that ended before that day are left out: a harvest
+  /// week already past cannot be staggered, and is not "upcoming".
   static List<HarvestPeak> peaks(
     List<CropDeclaration> declarations, {
     int threshold = AppConstants.harvestCongestionThreshold,
+    DateTime? from,
   }) {
-    final buckets = <String, List<CropDeclaration>>{};
+    const standing = DeclarationScope.standing();
+    final buckets = <(String, DateTime), List<CropDeclaration>>{};
     for (final d in declarations) {
-      if (!d.status.isActive) continue;
-      final start = weekStart(d.expectedHarvestDate);
-      final key = '${d.cropId}|${start.toIso8601String()}';
-      buckets.putIfAbsent(key, () => []).add(d);
+      if (!standing.includes(d)) continue;
+      buckets
+          .putIfAbsent((d.cropId, weekStart(d.expectedHarvestDate)), () => [])
+          .add(d);
     }
 
-    final result = <HarvestPeak>[];
-    buckets.forEach((key, group) {
-      final cropId = key.split('|').first;
-      final start = group.first.expectedHarvestDate;
-      final ws = weekStart(start);
-      final farmers = group.map((d) => d.farmerId).toSet().length;
-      final volume =
-          group.fold<double>(0, (sum, d) => sum + d.expectedYieldTons);
-      result.add(HarvestPeak(
-        cropId: cropId,
-        weekLabel: Fmt.isoWeekLabel(ws),
-        weekStart: ws,
-        farmerCount: farmers,
-        volumeTons: volume,
-        isCongested: farmers >= threshold,
-      ));
-    });
+    final result = <HarvestPeak>[
+      for (final MapEntry(key: (cropId, ws), value: group) in buckets.entries)
+        HarvestPeak(
+          cropId: cropId,
+          weekStart: ws,
+          declarations: group..sort(DeclarationScope.compareByHarvest),
+          threshold: threshold,
+        ),
+    ];
+    if (from != null) result.removeWhere((p) => p.endedBefore(from));
 
-    result.sort((a, b) => a.weekStart.compareTo(b.weekStart));
+    result.sort((a, b) {
+      final byWeek = a.weekStart.compareTo(b.weekStart);
+      return byWeek != 0 ? byWeek : a.cropName.compareTo(b.cropName);
+    });
     return result;
   }
 
-  /// Produce staggering suggestions for the congested peaks only.
+  /// Produce staggering suggestions for the congested peaks only — upcoming
+  /// weeks (from [from], default today) only.
   static List<SyncSuggestion> suggestions(
     List<CropDeclaration> declarations, {
     int threshold = AppConstants.harvestCongestionThreshold,
+    DateTime? from,
   }) {
-    final congested =
-        peaks(declarations, threshold: threshold).where((p) => p.isCongested);
+    final congested = peaks(declarations,
+            threshold: threshold, from: from ?? DateTime.now())
+        .where((p) => p.isCongested);
     return congested.map((peak) {
       final crop = CropCatalog.byIdOrFirst(peak.cropId);
       // Shift by roughly a fifth of the growth cycle (min 7 days) to spread the
@@ -131,22 +161,20 @@ class HarvestSyncEngine {
     final today = weekStart(DateTime.now());
     final series = <HarvestPeak>[];
     for (var i = 0; i < weeks; i++) {
-      final ws = today.add(Duration(days: i * 7));
+      final ws = DateTime(today.year, today.month, today.day + i * 7);
       final match = all.where((p) => _sameWeek(p.weekStart, ws)).toList();
-      if (match.isNotEmpty) {
-        series.add(match.first);
-      } else {
-        series.add(HarvestPeak(
-          cropId: cropId,
-          weekLabel: Fmt.isoWeekLabel(ws),
-          weekStart: ws,
-          farmerCount: 0,
-          volumeTons: 0,
-          isCongested: false,
-        ));
-      }
+      series.add(match.isNotEmpty
+          ? match.first
+          : HarvestPeak(cropId: cropId, weekStart: ws, declarations: const []));
     }
     return series;
+  }
+
+  /// The weeks [projectionForCrop] plots, as one window: Monday of this week
+  /// to the Sunday [weeks] weeks later.
+  static SaturationWindow projectionWindow({int weeks = 12, DateTime? from}) {
+    final ws = weekStart(from ?? DateTime.now());
+    return SaturationWindow(ws, DateTime(ws.year, ws.month, ws.day + weeks * 7 - 1));
   }
 
   static bool _sameWeek(DateTime a, DateTime b) =>

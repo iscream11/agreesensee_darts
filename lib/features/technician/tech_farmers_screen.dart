@@ -49,16 +49,9 @@ class _TechFarmersScreenState extends ConsumerState<TechFarmersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final farmersAsync = ref.watch(allFarmersProvider);
-    final declarations =
-        ref.watch(allDeclarationsProvider).valueOrNull ?? const [];
-    final reports =
-        ref.watch(allProductionReportsProvider).valueOrNull ?? const [];
-    final bagsakans = ref.watch(bagsakansProvider).valueOrNull ?? const [];
-    final bagsakanById = {for (final b in bagsakans) b.id: b};
-    final allFarms = ref.watch(allFarmsProvider).valueOrNull ?? const [];
-    final staff = ref.watch(allStaffProvider).valueOrNull ?? const [];
-    final staffById = {for (final s in staff) s.id: s};
+    // Accounts and the records counted per farmer arrive together, so no
+    // farmer is shown with zero plantings or farms while those still load.
+    final snapshotAsync = ref.watch(recordsSnapshotProvider);
 
     return Scaffold(
       appBar: AppBar(
@@ -87,9 +80,15 @@ class _TechFarmersScreenState extends ConsumerState<TechFarmersScreen> {
           ref.invalidate(bagsakansProvider);
         },
         child: AsyncValueView(
-          value: farmersAsync,
-          onRetry: () => ref.invalidate(allFarmersProvider),
-          data: (farmers) {
+          value: snapshotAsync,
+          onRetry: () => invalidateRegistry(ref),
+          data: (snap) {
+            final farmers = snap.farmers;
+            final declarations = snap.declarations;
+            final reports = snap.reports;
+            final bagsakanById = snap.bagsakanById;
+            final allFarms = snap.farms;
+            final staffById = snap.staffById;
             final filtered = farmers.where((f) {
               if (_barangayFilter != null && f.barangay != _barangayFilter) {
                 return false;

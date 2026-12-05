@@ -30,12 +30,9 @@ class _AdminFarmersScreenState extends ConsumerState<AdminFarmersScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final farmersAsync = ref.watch(allFarmersProvider);
-    final farms = ref.watch(allFarmsProvider).valueOrNull ?? const [];
-    final declarations =
-        ref.watch(allDeclarationsProvider).valueOrNull ?? const [];
-    final reports =
-        ref.watch(allProductionReportsProvider).valueOrNull ?? const [];
+    // Accounts, farms, plantings and reports arrive together: a farmer's
+    // counts are never shown as 0 because their records are still loading.
+    final snapshotAsync = ref.watch(recordsSnapshotProvider);
     final issues =
         ref.watch(registrySummaryProvider).valueOrNull?.issues ?? const [];
 
@@ -44,9 +41,13 @@ class _AdminFarmersScreenState extends ConsumerState<AdminFarmersScreen> {
       body: RefreshIndicator(
         onRefresh: () async => invalidateRegistry(ref),
         child: AsyncValueView(
-          value: farmersAsync,
+          value: snapshotAsync,
           onRetry: () => invalidateRegistry(ref),
-          data: (farmers) {
+          data: (snap) {
+            final farmers = snap.farmers;
+            final farms = snap.farms;
+            final declarations = snap.declarations;
+            final reports = snap.reports;
             final q = _query.trim().toLowerCase();
             final shown = farmers.where((f) {
               if (_verification != null && f.verification != _verification) {

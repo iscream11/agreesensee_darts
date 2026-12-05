@@ -1,9 +1,11 @@
 import '../../models/bagsakan.dart';
 import '../../models/crop_declaration.dart';
+import '../../models/demand_signal.dart';
 import '../../models/enums.dart';
 import '../../models/production_report.dart';
 import '../../models/profile.dart';
 import '../constants/app_constants.dart';
+import 'record_scope.dart';
 
 /// The forward period a Saturation Index covers.
 ///
@@ -14,17 +16,37 @@ import '../constants/app_constants.dart';
 class SaturationWindow {
   const SaturationWindow(this.start, this.end);
 
-  /// A window of [days] starting today (or from [from]).
+  /// The [days] calendar days starting today (or from [from]), today
+  /// included — so `next(90).days == 90`.
   factory SaturationWindow.next(int days, {DateTime? from}) {
     final now = from ?? DateTime.now();
     final start = DateTime(now.year, now.month, now.day);
-    return SaturationWindow(start, start.add(Duration(days: days)));
+    return SaturationWindow(
+        start, DateTime(start.year, start.month, start.day + days - 1));
+  }
+
+  /// The calendar month containing [month]: its first to its last day.
+  factory SaturationWindow.calendarMonth(DateTime month) => SaturationWindow(
+        DateTime(month.year, month.month, 1),
+        DateTime(month.year, month.month + 1, 0),
+      );
+
+  /// The seven days Monday–Sunday starting at [weekStart].
+  factory SaturationWindow.week(DateTime weekStart) {
+    final s = DateTime(weekStart.year, weekStart.month, weekStart.day);
+    return SaturationWindow(s, DateTime(s.year, s.month, s.day + 6));
   }
 
   final DateTime start;
   final DateTime end;
 
-  int get days => end.difference(start).inDays;
+  /// Calendar days in the window, both ends included — the days [contains]
+  /// accepts.
+  int get days =>
+      DateTime.utc(end.year, end.month, end.day)
+          .difference(DateTime.utc(start.year, start.month, start.day))
+          .inDays +
+      1;
 
   /// Start of the "past cycle": the same number of days immediately before
   /// [start]. Recorded deliveries are compared over this span so they read
@@ -35,109 +57,227 @@ class SaturationWindow {
   bool inPastCycle(DateTime d) =>
       !d.isBefore(pastCycleStart) && d.isBefore(start);
 
+  /// Whether the day of [d] is inside the window, both ends included.
   bool contains(DateTime d) {
     final day = DateTime(d.year, d.month, d.day);
     return !day.isBefore(start) && !day.isAfter(end);
   }
 
-  /// Days this window shares with `[otherStart, otherEnd]` — used to pro-rate a
-  /// cooperative's commitment that only partly overlaps the window.
-  int overlapDays(DateTime otherStart, DateTime otherEnd) {
-    final from = otherStart.isAfter(start) ? otherStart : start;
-    final to = otherEnd.isBefore(end) ? otherEnd : end;
-    final overlap = to.difference(from).inDays;
-    return overlap < 0 ? 0 : overlap;
+  /// Calendar days `[otherStart, otherEnd]` shares with this window, counting
+  /// both ends of both ranges — the same way [contains] counts the harvests
+  /// on the supply side, and [DemandSignal.durationDays] counts a
+  /// commitment's length. A commitment wholly inside the window therefore
+  /// counts in full.
+  int overlapDaysInclusive(DateTime otherStart, DateTime otherEnd) {
+    DateTime day(DateTime d) => DateTime.utc(d.year, d.month, d.day);
+    final s = day(otherStart);
+    final e = day(otherEnd);
+    final ws = day(start);
+    final we = day(end);
+    final from = s.isAfter(ws) ? s : ws;
+    final to = e.isBefore(we) ? e : we;
+    if (to.isBefore(from)) return 0;
+    return to.difference(from).inDays + 1;
   }
 }
 
-/// A demand figure plus where it came from, so the Saturation Index can say
-/// what it divided by rather than presenting an anonymous number.
+/// One cooperative demand record counted in a [DemandFigure], with the share
+/// of it that falls inside the window.
+class DemandShare {
+  const DemandShare({required this.signal, required this.overlapDays});
+
+  /// The `demand_signals` row.
+  final DemandSignal signal;
+
+  /// Days of the commitment that fall in the window (both ends included).
+  final int overlapDays;
+
+  /// The commitment pro-rated to the window: a 60-day commitment of which 30
+  /// days fall in the window counts half.
+  double get countedTons => signal.durationDays <= 0
+      ? 0
+      : signal.demandTons * overlapDays / signal.durationDays;
+}
+
+/// The demand a Saturation Index divides by, and the records it is summed
+/// from.
+///
+/// Demand is only ever **recorded demand**: what cooperatives declared in the
+/// `demand_signals` table for the period. When nobody has recorded demand for
+/// a crop, the figure is [DemandFigure.none] and the crop is *not rated* — no
+/// baseline, catalog constant or estimate is put in its place.
 class DemandFigure {
   const DemandFigure({
     required this.tons,
     required this.source,
     this.contributorCount = 0,
+    this.shares = const [],
   });
 
+  /// Sums the [signals] for [cropId] that overlap [window], each pro-rated to
+  /// the days it shares with the window.
+  factory DemandFigure.fromSignals({
+    required String cropId,
+    required Iterable<DemandSignal> signals,
+    required SaturationWindow window,
+  }) {
+    final shares = <DemandShare>[
+      for (final s in signals)
+        if (s.cropId == cropId &&
+            window.overlapDaysInclusive(s.periodStart, s.periodEnd) > 0)
+          DemandShare(
+            signal: s,
+            overlapDays:
+                window.overlapDaysInclusive(s.periodStart, s.periodEnd),
+          ),
+    ]..sort((a, b) {
+        final byStart = a.signal.periodStart.compareTo(b.signal.periodStart);
+        return byStart != 0 ? byStart : a.signal.id.compareTo(b.signal.id);
+      });
+    if (shares.isEmpty) return none;
+    return DemandFigure(
+      tons: shares.fold<double>(0, (s, x) => s + x.countedTons),
+      source: DemandSource.cooperative,
+      contributorCount: {for (final x in shares) x.signal.cooperativeId}.length,
+      shares: List.unmodifiable(shares),
+    );
+  }
+
+  /// Total recorded demand over the window, in tons (0 when not recorded).
   final double tons;
   final DemandSource source;
 
   /// How many cooperatives declared this demand ([DemandSource.cooperative]).
   final int contributorCount;
 
+  /// The demand records [tons] is summed from.
+  final List<DemandShare> shares;
+
+  /// No demand on record.
   static const DemandFigure none =
-      DemandFigure(tons: 0, source: DemandSource.catalog);
+      DemandFigure(tons: 0, source: DemandSource.notRecorded);
+
+  bool get isRecorded => source == DemandSource.cooperative;
 
   String get provenance => switch (source) {
-        DemandSource.cooperative =>
-          'declared by $contributorCount cooperative(s)',
-        DemandSource.baseline => 'municipal monthly baseline',
-        DemandSource.catalog => 'catalog fallback',
+        DemandSource.cooperative => 'declared by $contributorCount '
+            'cooperative${contributorCount == 1 ? '' : 's'}',
+        DemandSource.notRecorded => 'no demand on record',
       };
 }
 
 /// Result of a Market Saturation Index computation for one crop.
 ///
-/// Compares **expected supply** (the sum of active declarations' projected
-/// yields) against **market demand**, and bands the ratio into low / moderate /
-/// high oversupply risk.
+/// Compares **expected supply** — the expected yield of the declarations
+/// [scope] counts, kept in [supply] — against **recorded demand**, and bands
+/// the ratio into low / moderate / high oversupply risk. When no demand is on
+/// record the crop is not rated: [index], [level] and [surplusTons] are null,
+/// never a guess.
 class SaturationResult {
   const SaturationResult({
     required this.cropId,
-    required this.expectedSupplyTons,
+    required this.scope,
+    required this.supply,
     required this.demand,
-    required this.index,
-    required this.level,
-    required this.contributingDeclarations,
     required this.window,
   });
 
   final String cropId;
 
-  /// Tons expected to be harvested **within [window]** — not every standing
-  /// declaration, which would be a different unit from the demand it divides.
-  final double expectedSupplyTons;
-  final DemandFigure demand;
+  /// Which declarations are counted as supply: standing plantings of this
+  /// crop expected to harvest inside [window].
+  final DeclarationScope scope;
 
-  /// Saturation Index = expected supply ÷ market demand, over [window].
-  final double index;
-  final SaturationLevel level;
-  final int contributingDeclarations;
+  /// The declarations [scope] counts, and their totals.
+  final DeclarationTally supply;
+
+  final DemandFigure demand;
 
   /// The forward period both sides of the ratio describe.
   final SaturationWindow window;
 
   String get cropName => CropCatalog.nameFor(cropId);
 
+  /// Tons expected to be harvested **within [window]** — not every standing
+  /// declaration, which would be a different unit from the demand it divides.
+  double get expectedSupplyTons => supply.expectedYieldTons;
+
+  /// Declarations counted (one farmer may have several).
+  int get contributingDeclarations => supply.declarationCount;
+
+  /// Distinct farmers among the counted declarations.
+  int get farmerCount => supply.farmerCount;
+
   double get demandTons => demand.tons;
   DemandSource get demandSource => demand.source;
 
-  /// Surplus above demand, in tons (0 when supply ≤ demand).
-  double get surplusTons =>
-      (expectedSupplyTons - demandTons).clamp(0, double.infinity);
+  /// Whether demand is on record to rate supply against.
+  bool get isRated => demand.isRecorded && demand.tons > 0;
 
-  double get demandFillRatio => demandTons <= 0 ? 0 : index;
+  /// Saturation Index = expected supply ÷ recorded demand, over [window];
+  /// null when the crop is not rated.
+  double? get index => isRated ? expectedSupplyTons / demand.tons : null;
+
+  /// Risk band of [index]; null when the crop is not rated.
+  SaturationLevel? get level {
+    final i = index;
+    return i == null ? null : SaturationEngine.levelForIndex(i);
+  }
+
+  /// Surplus above recorded demand, in tons (0 when supply ≤ demand; null
+  /// when the crop is not rated).
+  double? get surplusTons => isRated
+      ? (expectedSupplyTons - demandTons).clamp(0, double.infinity).toDouble()
+      : null;
+
+  /// Recorded demand not yet met by expected supply; null when not rated.
+  double? get remainingDemandTons => isRated
+      ? (demandTons - expectedSupplyTons).clamp(0, double.infinity).toDouble()
+      : null;
+
+  /// Order for lists: rated crops by index (highest first), then crops with
+  /// no recorded demand by supply.
+  static int byRisk(SaturationResult a, SaturationResult b) {
+    if (a.isRated != b.isRated) return a.isRated ? -1 : 1;
+    final cmp = a.isRated
+        ? b.index!.compareTo(a.index!)
+        : b.expectedSupplyTons.compareTo(a.expectedSupplyTons);
+    return cmp != 0 ? cmp : a.cropName.compareTo(b.cropName);
+  }
 }
 
-/// One cell of the crop × month saturation heat map.
+/// One cell of the crop × month saturation heat map: the standing plantings
+/// of a crop expected to harvest in one calendar month, against the demand
+/// recorded for that month.
 class SaturationCell {
   const SaturationCell({
     required this.cropId,
-    required this.month,
-    required this.year,
-    required this.supplyTons,
-    required this.demandTons,
-    required this.index,
-    required this.level,
+    required this.monthWindow,
+    required this.scope,
+    required this.supply,
+    required this.demand,
   });
 
   final String cropId;
-  final int month;
-  final int year;
-  final double supplyTons;
-  final double demandTons;
-  final double index;
-  final SaturationLevel level;
+
+  /// First to last day of the month.
+  final SaturationWindow monthWindow;
+  final DeclarationScope scope;
+  final DeclarationTally supply;
+  final DemandFigure demand;
+
+  int get month => monthWindow.start.month;
+  int get year => monthWindow.start.year;
+
+  double get supplyTons => supply.expectedYieldTons;
+  double get demandTons => demand.tons;
+
+  bool get isRated => demand.isRecorded && demand.tons > 0;
+  double? get index => isRated ? supplyTons / demand.tons : null;
+  SaturationLevel? get level {
+    final i = index;
+    return i == null ? null : SaturationEngine.levelForIndex(i);
+  }
 }
 
 /// A crop × month saturation grid over a rolling horizon.
@@ -188,77 +328,63 @@ class SaturationEngine {
 
   /// Compute saturation for a single crop over a forward [window].
   ///
-  /// Only declarations **harvesting inside the window** count toward supply, so
-  /// the numerator and the denominator describe the same period. [demandOverride]
-  /// must already be scaled to that window, and carries its provenance —
-  /// cooperative-declared where available, else the seasonal baseline.
+  /// Only standing declarations **harvesting inside the window** count toward
+  /// supply ([DeclarationScope.standing]), so the numerator and the
+  /// denominator describe the same period. [demand] must already cover that
+  /// window (see [DemandFigure.fromSignals]); without it the crop is not
+  /// rated — there is no fallback figure.
   static SaturationResult forCrop({
     required String cropId,
     required List<CropDeclaration> declarations,
-    DemandFigure? demandOverride,
+    DemandFigure? demand,
     SaturationWindow? window,
   }) {
     final w = window ?? SaturationWindow.next(defaultWindowDays);
-    final relevant = declarations
-        .where((d) =>
-            d.cropId == cropId &&
-            d.status.isActive &&
-            w.contains(d.expectedHarvestDate))
-        .toList();
-    final supply =
-        relevant.fold<double>(0, (sum, d) => sum + d.expectedYieldTons);
-    final demand = demandOverride ??
-        DemandFigure(
-          // Catalog demand is annual; pro-rate it to the window.
-          tons: CropCatalog.byIdOrFirst(cropId).projectedDemandTons *
-              w.days /
-              365,
-          source: DemandSource.catalog,
-        );
-    final index = demand.tons <= 0 ? 0.0 : supply / demand.tons;
+    final scope = DeclarationScope.standing(cropId: cropId, harvestWindow: w);
     return SaturationResult(
       cropId: cropId,
-      expectedSupplyTons: supply,
-      demand: demand,
-      index: index,
-      level: levelForIndex(index),
-      contributingDeclarations: relevant.length,
+      scope: scope,
+      supply: scope.tally(declarations),
+      demand: demand ?? DemandFigure.none,
       window: w,
     );
   }
 
   /// Compute saturation for every crop in the catalog plus any extra crop
-  /// present in [declarations].
+  /// present in [declarations] or [demand], ordered by
+  /// [SaturationResult.byRisk].
   static List<SaturationResult> forAllCrops(
     List<CropDeclaration> declarations, {
-    Map<String, DemandFigure>? demandOverrides,
+    Map<String, DemandFigure>? demand,
     SaturationWindow? window,
   }) {
     final w = window ?? SaturationWindow.next(defaultWindowDays);
     final cropIds = <String>{
       ...CropCatalog.crops.map((c) => c.id),
       ...declarations.map((d) => d.cropId),
+      ...?demand?.keys,
     };
-    final results = cropIds
+    return cropIds
         .map((id) => forCrop(
               cropId: id,
               declarations: declarations,
-              demandOverride: demandOverrides?[id],
+              demand: demand?[id],
               window: w,
             ))
         .toList()
-      ..sort((a, b) => b.index.compareTo(a.index));
-    return results;
+      ..sort(SaturationResult.byRisk);
   }
 
   /// Build a crop × month saturation grid over [months] months from [from].
   ///
   /// Supply lands in the month a declaration is expected to be harvested, and
-  /// is compared against that month's demand — because the same tonnage is a
-  /// glut in the harvest peak and a shortfall in the lean season.
+  /// is compared against the demand recorded for that month — because the
+  /// same tonnage is a glut in the harvest peak and a shortfall in the lean
+  /// season. [demandFor] gives the recorded demand for a crop over a month.
   static SaturationMatrix monthlyMatrix({
     required List<CropDeclaration> declarations,
-    required double Function(String cropId, int month) monthlyDemand,
+    required DemandFigure Function(String cropId, SaturationWindow month)
+        demandFor,
     DateTime? from,
     int months = 12,
   }) {
@@ -272,31 +398,19 @@ class SaturationEngine {
       ...declarations.map((d) => d.cropId),
     }.toList();
 
-    // Bucket expected supply into the month of expected harvest.
-    final supply = <String, Map<String, double>>{};
-    for (final d in declarations) {
-      if (!d.status.isActive) continue;
-      final key = SaturationMatrix.monthKey(d.expectedHarvestDate);
-      supply.putIfAbsent(d.cropId, () => {});
-      supply[d.cropId]![key] = (supply[d.cropId]![key] ?? 0) + d.expectedYieldTons;
-    }
-
     final cells = <String, Map<String, SaturationCell>>{};
     for (final cropId in cropIds) {
       cells[cropId] = {};
       for (final m in horizon) {
-        final key = SaturationMatrix.monthKey(m);
-        final s = supply[cropId]?[key] ?? 0;
-        final dem = monthlyDemand(cropId, m.month);
-        final index = dem <= 0 ? 0.0 : s / dem;
-        cells[cropId]![key] = SaturationCell(
+        final month = SaturationWindow.calendarMonth(m);
+        final scope =
+            DeclarationScope.standing(cropId: cropId, harvestWindow: month);
+        cells[cropId]![SaturationMatrix.monthKey(m)] = SaturationCell(
           cropId: cropId,
-          month: m.month,
-          year: m.year,
-          supplyTons: s,
-          demandTons: dem,
-          index: index,
-          level: levelForIndex(index),
+          monthWindow: month,
+          scope: scope,
+          supply: scope.tally(declarations),
+          demand: demandFor(cropId, month),
         );
       }
     }
@@ -308,17 +422,20 @@ class SaturationEngine {
     );
   }
 
-  /// Expected supply in tons per crop per barangay — the concentration view
-  /// showing where a crop is being planted heavily.
+  /// Expected supply in tons per barangay ([RecordKeys.barangay] of the
+  /// declaration) per crop, over standing declarations — the concentration
+  /// view showing where a crop is being planted heavily. Each cell equals
+  /// `DeclarationScope.standing(cropId:, barangay:)`'s tally.
   static Map<String, Map<String, double>> supplyByBarangay(
     List<CropDeclaration> declarations,
   ) {
+    const scope = DeclarationScope.standing();
     final map = <String, Map<String, double>>{};
     for (final d in declarations) {
-      if (!d.status.isActive) continue;
-      map.putIfAbsent(d.barangay, () => {});
-      map[d.barangay]![d.cropId] =
-          (map[d.barangay]![d.cropId] ?? 0) + d.expectedYieldTons;
+      if (!scope.includes(d)) continue;
+      final b = RecordKeys.barangay(d.barangay);
+      map.putIfAbsent(b, () => {});
+      map[b]![d.cropId] = (map[b]![d.cropId] ?? 0) + d.expectedYieldTons;
     }
     return map;
   }

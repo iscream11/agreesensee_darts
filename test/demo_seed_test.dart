@@ -8,7 +8,9 @@ import 'package:agrisense/core/logic/registry_audit.dart';
 import 'package:agrisense/core/logic/saturation_engine.dart';
 import 'package:agrisense/data/market_dataset.dart';
 import 'package:agrisense/models/bagsakan.dart';
+import 'package:agrisense/models/cooperative.dart';
 import 'package:agrisense/models/crop_declaration.dart';
+import 'package:agrisense/models/demand_signal.dart';
 import 'package:agrisense/models/enums.dart';
 import 'package:agrisense/models/farm.dart';
 import 'package:agrisense/models/production_report.dart';
@@ -34,6 +36,8 @@ void main() {
   late List<Profile> profiles;
   late List<Farm> farms;
   late List<Bagsakan> bagsakans;
+  late List<DemandSignal> signals;
+  late List<Cooperative> cooperatives;
   late MarketDataset market;
 
   const threshold = AppConstants.singleFarmerCycleReviewKg;
@@ -56,6 +60,10 @@ void main() {
     profiles = cache.readList('profiles').map(Profile.fromMap).toList();
     farms = cache.readList('farms').map(Farm.fromMap).toList();
     bagsakans = cache.readList('bagsakans').map(Bagsakan.fromMap).toList();
+    signals =
+        cache.readList('demand_signals').map(DemandSignal.fromMap).toList();
+    cooperatives =
+        cache.readList('cooperatives').map(Cooperative.fromMap).toList();
 
     List<dynamic> asset(String name) =>
         jsonDecode(File('assets/data/$name.json').readAsStringSync()) as List;
@@ -86,19 +94,20 @@ void main() {
         window: window(),
       );
 
-  /// Municipal saturation over the standard window, against the seasonal
-  /// baseline demand.
+  /// Municipal saturation over the standard window, against the demand the
+  /// seeded cooperative recorded — the same figures the app computes.
   List<SaturationResult> municipalSaturation() {
     final w = window();
+    final cropIds = {
+      ...CropCatalog.crops.map((c) => c.id),
+      ...signals.map((s) => s.cropId),
+    };
     return SaturationEngine.forAllCrops(
       declarations,
       window: w,
-      demandOverrides: {
-        for (final entry in market.calibrations.entries)
-          entry.key: DemandFigure(
-            tons: entry.value.demandBetween(w.start, w.end),
-            source: DemandSource.baseline,
-          ),
+      demand: {
+        for (final id in cropIds)
+          id: DemandFigure.fromSignals(cropId: id, signals: signals, window: w),
       },
     );
   }
@@ -291,15 +300,35 @@ void main() {
     }
   });
 
-  test('municipality-wide, the association leaves room in every crop', () {
-    // 49 smallholders at a few hundred kilograms each cannot glut a
-    // municipality's demand baseline; the oversupply lives at the trading
-    // post (see above). Harvest-week congestion is counted in farmers.
-    for (final r in municipalSaturation()) {
+  test('municipality-wide, the association leaves room in every rated crop',
+      () {
+    // 49 smallholders at a few hundred kilograms each cannot glut the demand
+    // the cooperative recorded; the oversupply lives at the trading post
+    // (see above). Harvest-week congestion is counted in farmers.
+    final results = municipalSaturation();
+    expect(results.where((r) => r.isRated), isNotEmpty,
+        reason: 'the seed records cooperative demand for some crops');
+    for (final r in results) {
       expect(r.level, isNot(SaturationLevel.high),
           reason: '${r.cropId}: ${r.expectedSupplyTons} t against '
               '${r.demandTons} t');
+      final recorded = signals.any((s) =>
+          s.cropId == r.cropId &&
+          r.window.overlapDaysInclusive(s.periodStart, s.periodEnd) > 0);
+      expect(r.isRated, recorded,
+          reason: '${r.cropId} is rated only when demand for it is on '
+              'record in the window — never from a baseline');
     }
+  });
+
+  test('the cooperative record counts its member accounts', () {
+    final coop = cooperatives.singleWhere((c) => c.id == DemoSeed.coopId);
+    final members = farmers()
+        .where((p) => p.cooperativeId == DemoSeed.coopId)
+        .length;
+    expect(members, greaterThan(0));
+    expect(coop.memberCount, members,
+        reason: 'member_count must agree with the member accounts on record');
   });
 
   test('supply is spread across crops, not piled on one', () {

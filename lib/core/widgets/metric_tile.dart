@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
 /// A compact KPI tile (icon, value, label) used across dashboards.
+///
+/// With [onTap] the tile opens the records its value is counted from, and
+/// says so ("View records").
 class MetricTile extends StatelessWidget {
   const MetricTile({
     super.key,
@@ -9,6 +12,7 @@ class MetricTile extends StatelessWidget {
     this.icon,
     this.color,
     this.caption,
+    this.onTap,
   });
 
   final String label;
@@ -16,16 +20,18 @@ class MetricTile extends StatelessWidget {
   final IconData? icon;
   final Color? color;
   final String? caption;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final c = color ?? theme.colorScheme.primary;
-    return Container(
+    final radius = BorderRadius.circular(16);
+    final tile = Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: c.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: radius,
         border: Border.all(color: c.withValues(alpha: 0.25)),
       ),
       child: Column(
@@ -64,12 +70,35 @@ class MetricTile extends StatelessWidget {
               padding: const EdgeInsets.only(top: 2),
               child: Text(
                 caption!,
-                maxLines: 1,
+                maxLines: onTap == null ? 1 : 2,
                 overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.labelSmall?.copyWith(color: c),
               ),
             ),
+          if (onTap != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'View records',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                        color: c, fontWeight: FontWeight.w800),
+                  ),
+                  Icon(Icons.chevron_right, size: 14, color: c),
+                ],
+              ),
+            ),
         ],
+      ),
+    );
+    if (onTap == null) return tile;
+    return Semantics(
+      button: true,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(borderRadius: radius, onTap: onTap, child: tile),
       ),
     );
   }

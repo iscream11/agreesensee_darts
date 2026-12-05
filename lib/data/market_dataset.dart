@@ -69,7 +69,9 @@ class CropCalibration {
   final Map<String, double> costByCategory;
   final double totalCostPerHa;
 
-  /// Municipal annual market demand (tons) — saturation denominator.
+  /// Municipal annual market demand (tons) — a planning reference. It is not
+  /// a record and is never used as the saturation denominator, which is
+  /// recorded cooperative demand only (see `DemandFigure.fromSignals`).
   final double annualDemandTons;
 
   /// Municipal demand by calendar month (12 entries, index 0 = January).

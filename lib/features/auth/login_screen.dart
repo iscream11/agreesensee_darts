@@ -271,10 +271,12 @@ class _LoginSaturatedCropsTickerState
     extends ConsumerState<_LoginSaturatedCropsTicker> {
   bool _expanded = false;
 
-  Color _colorFor(SaturationLevel level) => switch (level) {
+  Color _colorFor(SaturationLevel? level) => switch (level) {
         SaturationLevel.high => AppColors.riskHigh,
         SaturationLevel.moderate => AppColors.riskModerate,
         SaturationLevel.low => AppColors.riskLow,
+        // Not rated: no cooperative demand is on record to compare against.
+        null => Theme.of(context).colorScheme.outline,
       };
 
   @override
@@ -293,7 +295,33 @@ class _LoginSaturatedCropsTickerState
           ),
         ),
       ),
-      error: (_, _) => const SizedBox.shrink(),
+      // Say the figures could not be read rather than hiding the panel —
+      // an absent panel reads as "nothing to worry about".
+      error: (_, _) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        decoration: BoxDecoration(
+          color: theme.colorScheme.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: theme.colorScheme.outlineVariant),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.cloud_off_outlined,
+                size: 18, color: theme.colorScheme.onSurfaceVariant),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                'Crop saturation figures could not be loaded.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+            TextButton(
+              onPressed: () => ref.invalidate(saturationProvider),
+              child: const Text('Retry'),
+            ),
+          ],
+        ),
+      ),
       data: (results) {
         if (results.isEmpty) return const SizedBox.shrink();
 
@@ -301,6 +329,8 @@ class _LoginSaturatedCropsTickerState
             results.where((r) => r.level == SaturationLevel.high).length;
         final moderateCount =
             results.where((r) => r.level == SaturationLevel.moderate).length;
+        final unratedCount = results.where((r) => !r.isRated).length;
+        final ratedCount = results.length - unratedCount;
 
         // Display all crops in descending order of saturation
         final displayResults = results;
@@ -363,9 +393,17 @@ class _LoginSaturatedCropsTickerState
                               ),
                             ),
                             Text(
-                              highCount > 0
-                                  ? '$highCount crop(s) oversupplied, $moderateCount near balance'
-                                  : 'All crops within normal market demand',
+                              [
+                                if (highCount > 0)
+                                  '$highCount crop(s) oversupplied, '
+                                      '$moderateCount near balance'
+                                else if (ratedCount > 0)
+                                  'No rated crop is oversupplied'
+                                else
+                                  'No crop can be rated yet',
+                                if (unratedCount > 0)
+                                  '$unratedCount not rated (no demand on record)',
+                              ].join(' • '),
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: highCount > 0
                                     ? AppColors.riskHigh
@@ -480,7 +518,9 @@ class _LoginSaturatedCropsTickerState
                                           ),
                                           const SizedBox(width: 8),
                                           Text(
-                                            '${(r.index * 100).round()}%',
+                                            r.index == null
+                                                ? 'Not rated'
+                                                : '${(r.index! * 100).round()}%',
                                             style: TextStyle(
                                               fontSize: 12,
                                               fontWeight: FontWeight.w800,
@@ -489,7 +529,9 @@ class _LoginSaturatedCropsTickerState
                                           ),
                                           const SizedBox(width: 4),
                                           Text(
-                                            '(${r.expectedSupplyTons.toStringAsFixed(1)}t / ${r.demandTons.toStringAsFixed(1)}t)',
+                                            r.isRated
+                                                ? '(${r.expectedSupplyTons.toStringAsFixed(1)}t / ${r.demandTons.toStringAsFixed(1)}t)'
+                                                : '(${r.expectedSupplyTons.toStringAsFixed(1)}t / no demand on record)',
                                             style: TextStyle(
                                               fontSize: 10,
                                               color: theme.colorScheme.onSurfaceVariant,
@@ -509,7 +551,12 @@ class _LoginSaturatedCropsTickerState
                                             ),
                                           ),
                                           FractionallySizedBox(
-                                            widthFactor: (r.index / 2.0).clamp(0.02, 1.0),
+                                            // An unrated crop has no ratio
+                                            // to draw: the bar stays empty.
+                                            widthFactor: r.index == null
+                                                ? 0.0
+                                                : (r.index! / 2.0)
+                                                    .clamp(0.02, 1.0),
                                             child: Container(
                                               height: 7,
                                               decoration: BoxDecoration(
@@ -536,7 +583,7 @@ class _LoginSaturatedCropsTickerState
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Text(
-                          'Saturation compares municipal standing crop declarations against local market absorption (90-day horizon). Over 115% indicates imminent oversupply risk.',
+                          'Saturation = expected harvest from standing crop declarations ÷ demand recorded by cooperatives, over the next 90 days. Over 115% indicates oversupply risk. "Not rated" means no demand is on record for that crop, so no ratio is shown.',
                           style: theme.textTheme.bodySmall?.copyWith(fontSize: 10),
                         ),
                       ),

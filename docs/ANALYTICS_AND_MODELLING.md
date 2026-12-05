@@ -83,8 +83,12 @@ over-produce this crop?*
 Saturation Index = expected supply (tons) ÷ market demand (tons)
 ```
 
-- **Supply** = Σ `expectedYieldTons` of all *active* declarations for the crop.
-- **Demand** = calibrated `annualDemandTons`, or a cooperative/MAO override.
+- **Supply** = Σ `expectedYieldTons` of the crop's *standing* (Growing)
+  declarations whose expected harvest falls inside the window — exactly the
+  declarations `DeclarationScope.standing(cropId:, harvestWindow:)` selects.
+- **Demand** = the demand cooperatives *recorded* in `demand_signals` for the
+  window (§12). With none on record the crop is **not rated**: `index`,
+  `level` and `surplusTons` are `null`. No baseline or catalog figure stands in.
 - **Risk bands** (`levelForIndex`):
 
 | Index | Level | Meaning |
@@ -93,10 +97,10 @@ Saturation Index = expected supply (tons) ÷ market demand (tons)
 | `0.85 – 1.15` | Moderate | Supply and demand near balance |
 | `> 1.15` | High | Oversupply risk |
 
-`forAllCrops` unions the catalog crops with all declared crops (so planners also
-see crops with zero current supply) and sorts by index descending, surfacing the
-highest-risk crops first. `SaturationResult` also exposes `surplusTons`
-(supply above demand) for the cooperative dashboards.
+`forAllCrops` unions the catalog crops with every declared crop and every crop
+with recorded demand, and sorts rated crops by index descending, then unrated
+crops. `SaturationResult` also exposes `surplusTons` (supply above recorded
+demand, `null` when not rated) for the cooperative dashboards.
 
 ---
 
@@ -307,47 +311,62 @@ same window's demand. Summing every standing declaration against one month of
 demand is a unit error that makes every crop look catastrophically oversupplied
 — it inflated the pilot dataset to 15x demand.
 
-`CropCalibration.demandBetween()` sums each calendar month the window touches,
-pro-rating partial months, so the denominator keeps its seasonality.
+Only **recorded** demand counts. `DemandFigure.fromSignals` takes every
+cooperative commitment (`demand_signals`) for the crop whose period overlaps the
+window and pro-rates it by the days inside the window, both ends counted:
 
-Demand then resolves as follows, carrying its source with it:
+```
+counted tons = committed tons × overlap days ÷ days in the commitment
+```
+
+The figure keeps the commitments it was summed from (`DemandFigure.shares`), so
+a drill-down lists each one with its cooperative, buyer, period and counted
+tons, and their sum is the denominator on screen.
 
 | Source | Applies when | `DemandSource` |
 | --- | --- | --- |
-| Cooperative commitments, pro-rated by their overlap with the window | their total **exceeds** the baseline | `cooperative` |
-| The seasonal municipal baseline over the window | otherwise | `baseline` |
-| Catalog constant, pro-rated | no calibration row exists | `catalog` |
+| Cooperative commitments, pro-rated by their overlap with the window | at least one overlaps the window | `cooperative` |
+| — | none overlaps the window | `notRecorded`: the crop is **not rated** |
 
-**A cooperative can raise the denominator but never shrink it.** A commitment
-states that association's *own* absorption, which is a subset of the market the
-municipal baseline already covers — bagsakan throughput to Iloilo City included.
-Letting one association's 25 t replace a 125 t baseline would quintuple every
-saturation index on the strength of one partial data point. When cooperatives
-collectively commit to *more* than the baseline assumed, that is real evidence
-demand is higher, and the figure moves.
+**There is no fallback.** The seasonal baseline (`CropCalibration.demandBetween`)
+and the catalog constant are planning references, not records; earlier versions
+divided by them when nothing was recorded and showed the result as a real index.
+A crop without recorded demand now shows "Not rated — no demand on record"
+everywhere an index would appear, and is listed under *Crops not rated* instead
+of being counted as "within demand".
 
 `SaturationResult.demand.provenance` is rendered wherever an index appears
-("demand 62 t — declared by 3 cooperatives" vs "municipal monthly baseline"), so
-the figure can be defended rather than merely asserted.
+("declared by 3 cooperatives" vs "no demand on record").
 
 `SaturationEngine.monthlyMatrix()` extends this across a 12-month horizon:
-supply lands in the month of expected harvest and is compared against *that
-month's* demand, because the same tonnage is a glut in the harvest peak and a
-shortfall in the lean season.
+supply lands in the calendar month of expected harvest and is compared against
+the demand recorded for *that month*, because the same tonnage is a glut in the
+harvest peak and a shortfall in the lean season. Each cell keeps its scope, so
+tapping it opens exactly its plantings.
 
---- | --- | --- |
-| 1 | Sum of cooperative `demand_signals` covering today, normalised to a monthly rate | `cooperative` |
-| 2 | The crop's monthly baseline for the current month | `baseline` |
-| 3 | The bundled catalog constant | `catalog` |
+### 12.1 Traceable figures
 
-`SaturationResult.demand.provenance` is rendered wherever an index appears
-("demand 62 t — declared by 3 cooperatives" vs "municipal monthly baseline"), so
-the figure can be defended rather than merely asserted.
+Every dashboard figure is computed by a *scope* in
+`lib/core/logic/record_scope.dart` (`DeclarationScope`, `FarmerScope`,
+`FarmScope`, `HarvestReportScope`), and the list that opens when the figure is
+tapped applies the **same scope** to the same records
+(`lib/features/shared/record_breakdown.dart`). The rules are app-wide:
 
-`SaturationEngine.monthlyMatrix()` extends this across a 12-month horizon:
-supply lands in the month of expected harvest and is compared against *that
-month's* demand, because the same tonnage is a glut in the harvest peak and a
-shortfall in the lean season.
+- *Standing supply* = declarations with status Growing. Harvested and cancelled
+  declarations are never counted as supply; a drill-down states how many it
+  left out and why.
+- A harvest window includes both its first and last day; `SaturationWindow.next(n)`
+  covers exactly *n* days.
+- "Farmers" counts distinct farmer accounts; "declarations" counts records; a
+  farmer with two plantings is one farmer and two declarations.
+- A blank barangay is grouped under "Barangay not recorded", never assigned one.
+- Cooperative members are the farmer accounts whose `cooperative_id` is the
+  cooperative; the stored `member_count` is shown beside them only when it
+  disagrees.
+
+`test/dashboard_traceability_test.dart` checks each total against independent
+counts of the stored records and that each drill-down lists exactly the
+contributing records.
 
 ---
 

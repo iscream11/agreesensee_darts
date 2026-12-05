@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
+import '../../core/logic/record_scope.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/async_value_view.dart';
 import '../../core/widgets/common_widgets.dart';
@@ -32,11 +33,9 @@ class _AdminPlantingsScreenState extends ConsumerState<AdminPlantingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final declAsync = ref.watch(allDeclarationsProvider);
-    final farmers = ref.watch(allFarmersProvider).valueOrNull ?? const [];
-    final staff = ref.watch(allStaffProvider).valueOrNull ?? const [];
-    final farmerById = {for (final f in farmers) f.id: f};
-    final staffById = {for (final s in staff) s.id: s};
+    // Declarations, farmer and staff accounts arrive together, so a name is
+    // never shown as "unknown" just because its account has not loaded yet.
+    final snapshotAsync = ref.watch(recordsSnapshotProvider);
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -44,22 +43,31 @@ class _AdminPlantingsScreenState extends ConsumerState<AdminPlantingsScreen> {
       body: RefreshIndicator(
         onRefresh: () async => invalidateRegistry(ref),
         child: AsyncValueView(
-          value: declAsync,
+          value: snapshotAsync,
           onRetry: () => invalidateRegistry(ref),
-          data: (all) {
-            final rows = all.where((d) {
-              if (_status != null && d.status != _status) return false;
-              if (_barangay != null && d.barangay != _barangay) return false;
-              if (_cropId != null && d.cropId != _cropId) return false;
-              if (_staffOnly && d.recordedBy == null) return false;
-              return true;
-            }).toList()
-              ..sort((a, b) =>
-                  a.expectedHarvestDate.compareTo(b.expectedHarvestDate));
-            final area = rows.fold<double>(0, (s, d) => s + d.areaHa);
-            final yieldKg =
-                rows.fold<double>(0, (s, d) => s + d.expectedYieldKg);
-            final farmerCount = rows.map((d) => d.farmerId).toSet().length;
+          data: (snap) {
+            final all = snap.declarations;
+            final farmerById = snap.farmerById;
+            final staffById = snap.staffById;
+            // The same scope type every dashboard counts with, so a filter
+            // here selects exactly what a figure with these rules counts.
+            final scope = DeclarationScope(
+              statuses: _status == null ? null : {_status!},
+              barangay: _barangay,
+              cropId: _cropId,
+              encodedByStaffOnly: _staffOnly,
+            );
+            final tally = scope.tally(all);
+            final rows = tally.declarations;
+            final barangays = <String>{
+              ...AppConstants.barangays,
+              for (final d in all) RecordKeys.barangay(d.barangay),
+            }.toList()
+              ..sort();
+            final cropIds = <String>{
+              ...CropCatalog.crops.map((c) => c.id),
+              for (final d in all) d.cropId,
+            }.toList();
 
             return ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
@@ -98,8 +106,10 @@ class _AdminPlantingsScreenState extends ConsumerState<AdminPlantingsScreen> {
                         isExpanded: true,
                         items: [
                           const DropdownMenuItem<String?>(
-                              value: null, child: Text('All barangays')),
-                          for (final b in AppConstants.barangays)
+                            value: null,
+                            child: Text('All barangays'),
+                          ),
+                          for (final b in barangays)
                             DropdownMenuItem<String?>(value: b, child: Text(b)),
                         ],
                         onChanged: (v) => setState(() => _barangay = v),
@@ -112,10 +122,14 @@ class _AdminPlantingsScreenState extends ConsumerState<AdminPlantingsScreen> {
                         isExpanded: true,
                         items: [
                           const DropdownMenuItem<String?>(
-                              value: null, child: Text('All crops')),
-                          for (final c in CropCatalog.crops)
+                            value: null,
+                            child: Text('All crops'),
+                          ),
+                          for (final id in cropIds)
                             DropdownMenuItem<String?>(
-                                value: c.id, child: Text(c.name)),
+                              value: id,
+                              child: Text(CropCatalog.nameFor(id)),
+                            ),
                         ],
                         onChanged: (v) => setState(() => _cropId = v),
                       ),
@@ -127,13 +141,17 @@ class _AdminPlantingsScreenState extends ConsumerState<AdminPlantingsScreen> {
                   columns: 3,
                   children: [
                     MetricTile(
-                        label: 'Declarations',
-                        value: '${rows.length}',
-                        caption: '$farmerCount farmer accounts'),
-                    MetricTile(label: 'Area', value: Fmt.area(area)),
+                      key: const ValueKey('plantings-count'),
+                      label: 'Declarations',
+                      value: '${tally.declarationCount}',
+                      caption: '${tally.farmerCount} distinct '
+                          'farmer${tally.farmerCount == 1 ? '' : 's'}',
+                    ),
+                    MetricTile(label: 'Area', value: Fmt.area(tally.areaHa)),
                     MetricTile(
-                        label: 'Expected yield',
-                        value: Fmt.tons(yieldKg / 1000)),
+                      label: 'Expected yield',
+                      value: Fmt.tons(tally.expectedYieldTons),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 10),
@@ -154,7 +172,7 @@ class _AdminPlantingsScreenState extends ConsumerState<AdminPlantingsScreen> {
                             style: const TextStyle(fontWeight: FontWeight.w700)),
                         subtitle: Text(
                           '${farmerById[d.farmerId]?.fullName ?? 'Unknown farmer account (${d.farmerId})'}'
-                          ' • Brgy. ${d.barangay}\n'
+                          ' • Brgy. ${RecordKeys.barangay(d.barangay)}\n'
                           'Harvest ${Fmt.dateShort(d.expectedHarvestDate)} • '
                           '${d.recordedBy == null ? 'Entered by farmer' : 'Encoded by ${staffById[d.recordedBy]?.fullName ?? 'unknown account ${d.recordedBy}'}'}',
                           style: theme.textTheme.bodySmall,

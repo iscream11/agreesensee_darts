@@ -1,5 +1,6 @@
 import '../../core/constants/app_constants.dart';
 import '../../core/utils/rsbsa.dart';
+import 'record_scope.dart';
 import '../../models/bagsakan.dart';
 import '../../models/crop_declaration.dart';
 import '../../models/enums.dart';
@@ -39,12 +40,12 @@ class RegistryAudit {
     final issues = <RegistryIssue>[];
 
     // ── Farmers ────────────────────────────────────────────────────────────
+    // Every total below is the size of a scope's selection (record_scope.dart)
+    // — the same scope the drill-down behind the figure lists.
     final byVerification = {
-      for (final v in AccountVerification.values) v: 0,
+      for (final v in AccountVerification.values)
+        v: FarmerScope(verification: v).select(farmers).length,
     };
-    for (final f in farmers) {
-      byVerification[f.verification] = byVerification[f.verification]! + 1;
-    }
 
     final farmsByOwner = <String, List<Farm>>{};
     for (final f in farms) {
@@ -153,22 +154,22 @@ class RegistryAudit {
     }
 
     // ── Declarations ───────────────────────────────────────────────────────
-    final byStatus = {for (final s in DeclarationStatus.values) s: 0};
+    final byStatus = {
+      for (final s in DeclarationStatus.values)
+        s: DeclarationScope(statuses: {s}).select(declarations).length,
+    };
+    final standingTally =
+        const DeclarationScope.standing().tally(declarations);
     final activeAreaByFarm = <String, double>{};
-    var activeArea = 0.0;
-    var activeYieldKg = 0.0;
-    var encodedByStaff = 0;
+    for (final d in standingTally.declarations) {
+      activeAreaByFarm[d.farmId] = (activeAreaByFarm[d.farmId] ?? 0) + d.areaHa;
+    }
+    final encodedByStaff = const DeclarationScope(encodedByStaffOnly: true)
+        .select(declarations)
+        .length;
 
     for (final d in declarations) {
-      byStatus[d.status] = byStatus[d.status]! + 1;
-      if (d.status.isActive) {
-        activeArea += d.areaHa;
-        activeYieldKg += d.expectedYieldKg;
-        activeAreaByFarm[d.farmId] =
-            (activeAreaByFarm[d.farmId] ?? 0) + d.areaHa;
-      }
       if (d.recordedBy != null) {
-        encodedByStaff++;
         if (!staffById.containsKey(d.recordedBy)) {
           issues.add(RegistryIssue(
             severity: IssueSeverity.warning,
@@ -438,42 +439,47 @@ class RegistryAudit {
     }
 
     // ── Per-barangay rollup ───────────────────────────────────────────────
-    final barangayRows = <String, BarangayRollup>{};
-    BarangayRollup row(String b) =>
-        barangayRows.putIfAbsent(b, () => BarangayRollup(b));
-    for (final f in farmers) {
-      final r = row(f.barangay ?? BarangayRollup.unrecorded);
-      r.farmers++;
-      if (f.isVerified) r.verifiedFarmers++;
-    }
-    for (final f in farms) {
-      final r = row(f.barangay);
-      r.farms++;
-      r.farmAreaHa += f.totalAreaHa;
-    }
-    for (final d in declarations) {
-      if (!d.status.isActive) continue;
-      final r = row(d.barangay);
-      r.activePlantings++;
-      r.activeAreaHa += d.areaHa;
-      r.activeExpectedYieldKg += d.expectedYieldKg;
-    }
+    // Each record is counted under its own barangay field
+    // ([RecordKeys.barangay]); every cell is one scope's selection, so the
+    // drill-down for a cell lists exactly what it counts.
+    final barangayKeys = <String>{
+      for (final f in farmers) RecordKeys.barangay(f.barangay),
+      for (final f in farms) RecordKeys.barangay(f.barangay),
+      for (final d in standingTally.declarations)
+        RecordKeys.barangay(d.barangay),
+    };
+    final barangayRows = [
+      for (final b in barangayKeys)
+        BarangayRollup.count(b, farmers, farms, declarations),
+    ]..sort((a, b) {
+        final byFarmers = b.farmers.compareTo(a.farmers);
+        return byFarmers != 0 ? byFarmers : a.barangay.compareTo(b.barangay);
+      });
+
+    // The harvest totals above are a loop over every report; they must equal
+    // the scopes the drill-downs list.
+    assert(reports.length == const HarvestReportScope().select(reports).length);
+    assert(bagsakanDeliveries ==
+        const HarvestReportScope(channel: SalesChannel.bagsakan)
+            .select(reports)
+            .length);
 
     issues.sort((a, b) => a.severity.index.compareTo(b.severity.index));
 
     return RegistrySummary(
-      farmerCount: farmers.length,
+      farmerCount: const FarmerScope().select(farmers).length,
       farmersByVerification: byVerification,
       farmersWithRsbsa:
           farmers.where((f) => (f.rsbsaNumber ?? '').isNotEmpty).length,
       farmersWithoutFarm:
-          farmers.where((f) => !farmsByOwner.containsKey(f.id)).length,
-      farmCount: farms.length,
-      farmAreaHa: farms.fold<double>(0, (s, f) => s + f.totalAreaHa),
-      declarationCount: declarations.length,
+          const FarmerScope(hasFarm: false).select(farmers, farms: farms).length,
+      farmCount: const FarmScope().select(farms).length,
+      farmAreaHa: const FarmScope().areaHa(farms),
+      declarationCount: const DeclarationScope().select(declarations).length,
       declarationsByStatus: byStatus,
-      activeAreaHa: activeArea,
-      activeExpectedYieldKg: activeYieldKg,
+      activeAreaHa: standingTally.areaHa,
+      activeExpectedYieldKg: standingTally.expectedYieldKg,
+      activeFarmerCount: standingTally.farmerCount,
       declarationsEncodedByStaff: encodedByStaff,
       harvestReportCount: reports.length,
       harvestedKg: harvestedKg,
@@ -481,8 +487,7 @@ class RegistryAudit {
       bagsakanDeliveryCount: bagsakanDeliveries,
       bagsakanDeliveredKg: bagsakanDeliveredKg,
       bagsakanCount: bagsakans.length,
-      byBarangay: barangayRows.values.toList()
-        ..sort((a, b) => b.farmers.compareTo(a.farmers)),
+      byBarangay: barangayRows,
       issues: issues,
     );
   }
@@ -512,6 +517,7 @@ class RegistrySummary {
     required this.declarationsByStatus,
     required this.activeAreaHa,
     required this.activeExpectedYieldKg,
+    required this.activeFarmerCount,
     required this.declarationsEncodedByStaff,
     required this.harvestReportCount,
     required this.harvestedKg,
@@ -532,9 +538,13 @@ class RegistrySummary {
   final int declarationCount;
   final Map<DeclarationStatus, int> declarationsByStatus;
 
-  /// Area and expected yield of *active* (standing) declarations.
+  /// Area and expected yield of *active* (standing) declarations — the
+  /// totals of `DeclarationScope.standing()`.
   final double activeAreaHa;
   final double activeExpectedYieldKg;
+
+  /// Distinct farmers with at least one standing declaration.
+  final int activeFarmerCount;
 
   /// Declarations a technician / MAO / BAW encoded on a farmer's behalf.
   final int declarationsEncodedByStaff;
@@ -564,21 +574,73 @@ class RegistrySummary {
       issues.where((i) => i.farmerId == farmerId).toList();
 }
 
-/// Per-barangay counts. Farmers with no barangay recorded are grouped under
+/// Per-barangay counts. Records with no barangay recorded are grouped under
 /// [unrecorded] rather than being assigned one.
+///
+/// Every column is the selection of one of the scopes below, so tapping a
+/// cell can list exactly the records it counts.
 class BarangayRollup {
-  BarangayRollup(this.barangay);
+  const BarangayRollup({
+    required this.barangay,
+    required this.farmers,
+    required this.verifiedFarmers,
+    required this.farms,
+    required this.farmAreaHa,
+    required this.activePlantings,
+    required this.activeFarmers,
+    required this.activeAreaHa,
+    required this.activeExpectedYieldKg,
+  });
 
-  static const unrecorded = 'Barangay not recorded';
+  /// Counts the records of [barangay] (a [RecordKeys.barangay] key).
+  factory BarangayRollup.count(
+    String barangay,
+    List<Profile> farmers,
+    List<Farm> farms,
+    List<CropDeclaration> declarations,
+  ) {
+    final standing = standingScope(barangay).tally(declarations);
+    return BarangayRollup(
+      barangay: barangay,
+      farmers: farmerScope(barangay).select(farmers).length,
+      verifiedFarmers: verifiedScope(barangay).select(farmers).length,
+      farms: farmScope(barangay).select(farms).length,
+      farmAreaHa: farmScope(barangay).areaHa(farms),
+      activePlantings: standing.declarationCount,
+      activeFarmers: standing.farmerCount,
+      activeAreaHa: standing.areaHa,
+      activeExpectedYieldKg: standing.expectedYieldKg,
+    );
+  }
+
+  static const unrecorded = RecordKeys.unrecordedBarangay;
+
+  /// Farmers whose profile names [barangay].
+  static FarmerScope farmerScope(String barangay) =>
+      FarmerScope(barangay: barangay);
+
+  /// Verified farmers whose profile names [barangay].
+  static FarmerScope verifiedScope(String barangay) => FarmerScope(
+      barangay: barangay, verification: AccountVerification.verified);
+
+  /// Farms recorded in [barangay].
+  static FarmScope farmScope(String barangay) => FarmScope(barangay: barangay);
+
+  /// Standing declarations recorded in [barangay].
+  static DeclarationScope standingScope(String barangay) =>
+      DeclarationScope.standing(barangay: barangay);
 
   final String barangay;
-  int farmers = 0;
-  int verifiedFarmers = 0;
-  int farms = 0;
-  double farmAreaHa = 0;
-  int activePlantings = 0;
-  double activeAreaHa = 0;
-  double activeExpectedYieldKg = 0;
+  final int farmers;
+  final int verifiedFarmers;
+  final int farms;
+  final double farmAreaHa;
+
+  /// Standing declarations (records), and the distinct farmers behind them.
+  final int activePlantings;
+  final int activeFarmers;
+  final double activeAreaHa;
+  final double activeExpectedYieldKg;
 }
 
 enum IssueSeverity {

@@ -137,8 +137,8 @@ void main() {
       final result = SaturationEngine.forCrop(
         cropId: 'ampalaya',
         declarations: declarations,
-        demandOverride:
-            const DemandFigure(tons: 100, source: DemandSource.baseline),
+        demand: const DemandFigure(
+            tons: 100, source: DemandSource.cooperative, contributorCount: 1),
       );
       expect(result.expectedSupplyTons, 12.0);
       expect(result.contributingDeclarations, 1);
@@ -156,7 +156,7 @@ void main() {
       final result = SaturationEngine.forCrop(
         cropId: 'ampalaya',
         declarations: const [],
-        demandOverride: const DemandFigure(
+        demand: const DemandFigure(
             tons: 40, source: DemandSource.cooperative, contributorCount: 3),
       );
       expect(result.demandSource, DemandSource.cooperative);
@@ -178,7 +178,8 @@ void main() {
       ];
       final matrix = SaturationEngine.monthlyMatrix(
         declarations: declarations,
-        monthlyDemand: (cropId, month) => 10,
+        demandFor: (cropId, month) => const DemandFigure(
+            tons: 10, source: DemandSource.cooperative, contributorCount: 1),
         from: DateTime(2026, 1, 1),
         months: 3,
       );
@@ -688,9 +689,9 @@ void main() {
         barangay: 'Igpaho',
         calibration: _market().calibrations,
         agronomy: agronomy,
-        demandOverrides: {
-          'ampalaya':
-              const DemandFigure(tons: 20, source: DemandSource.cooperative),
+        demand: {
+          'ampalaya': const DemandFigure(
+              tons: 20, source: DemandSource.cooperative, contributorCount: 1),
         },
       );
 
