@@ -222,3 +222,51 @@ All existing core **table names** in the Web Portal match the Supabase database,
      final bagsakansRes = await supabase.from('bagsakans').select().order('name');
      ```
    * Display columns: `['name', 'barangay', 'capacity_tons', 'contact_person', 'contact_number', 'notes']`.
+
+---
+
+### F. MAO crop monitoring table — Planting IDs (migration 008)
+
+Run [`supabase/migrations/008_planting_ids_and_cycles.sql`](supabase/migrations/008_planting_ids_and_cycles.sql) first. Every planting in `crop_declarations` then has a permanent `planting_id` (`PLT-2026-000001`) and a `cycle_number` (1, 2, 3 … per farmer + farm + crop). Both are issued by the database, so the web portal never generates or edits them.
+
+1. **Read the table from the `planting_monitor` view** instead of joining `crop_declarations`, `profiles`, `farms`, `crops` and `production_reports` yourself. It is read-only and has one row per planting:
+   ```dart
+   final rows = await supabase
+       .from('planting_monitor')
+       .select()
+       .order('planting_id');
+   ```
+   | Column on screen | View column |
+   | :--- | :--- |
+   | Planting ID | `planting_id` |
+   | Farmer Name | `farmer_name` (also `rsbsa_number`, `provisional_reference`, `contact_number`) |
+   | Crop Name | `crop_name` (`crop_id` is the crop type, not the planting) |
+   | Barangay | `barangay` |
+   | Farm Area | `area_planted_ha` (area of this planting); `farm_total_area_ha` (whole farm) |
+   | Planting Date | `planting_date` |
+   | Expected Harvest Date | `expected_harvest_date` |
+   | Expected Yield | `expected_yield_kg` |
+   | Cycle | `cycle_number` |
+   | Actual Yield | `actual_yield_kg` (null until the harvest is reported); also `loss_kg`, `harvested_on` |
+   | Status | `crop_status` (`active` / `harvested` / `cancelled`) |
+
+2. **Detail view — when a Planting ID is selected:**
+   ```dart
+   final planting = await supabase
+       .from('planting_monitor')
+       .select()
+       .eq('planting_id', plantingId)
+       .single();
+   ```
+   For the farmer's earlier cycles of the same crop (historical yields):
+   ```dart
+   final cycles = await supabase
+       .from('planting_monitor')
+       .select('planting_id, cycle_number, planting_date, actual_yield_kg')
+       .eq('farmer_id', planting['farmer_id'])
+       .eq('farm_id', planting['farm_id'])
+       .eq('crop_id', planting['crop_id'])
+       .order('cycle_number');
+   ```
+
+3. **Read-only.** The view refuses writes. This phase does not change validation: the portal displays plantings and does not create, copy or update them.

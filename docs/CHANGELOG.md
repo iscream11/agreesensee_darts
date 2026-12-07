@@ -431,6 +431,15 @@ before constraints tighten.
 adds no column. It lets a calendar activity have one logbook entry at most
 (`logbook_planned_unique`) and repairs lost links (§3.11).
 
+[`008_planting_ids_and_cycles.sql`](../supabase/migrations/008_planting_ids_and_cycles.sql)
+gives every crop declaration a permanent Planting ID (`planting_id`,
+`PLT-YYYY-NNNNNN`, per-year counter `planting_id_counters`) and a crop cycle
+number (`cycle_number`, per farmer + farm + crop), both issued by the trigger
+`crop_declarations_identity`. The trigger also refuses a change of
+`farmer_id` and a farm that belongs to another farmer. Existing rows are
+numbered by the migration. The read-only view `planting_monitor` is what the
+MAO web portal's crop monitoring table reads. Validation is not part of it.
+
 The `declaration_status` type is **swapped rather than extended**, because
 `ALTER TYPE … ADD VALUE` cannot be used in the same transaction that adds it and
 Supabase's SQL editor runs a script as one transaction.

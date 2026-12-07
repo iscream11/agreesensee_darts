@@ -102,7 +102,9 @@ window — making the recommendation and supply-chain logic visible immediately.
      database**, run the files it has not had yet, in number order. This version
      of the app needs `006_provisional_reference.sql`: without it, signing in
      stops with a message that names the file. `007_calendar_logbook_link.sql`
-     keeps each crop calendar activity to one logbook entry. The RSBSA lookup
+     keeps each crop calendar activity to one logbook entry. `008_planting_ids_and_cycles.sql`
+     gives every planting a Planting ID and cycle number and adds the
+     `planting_monitor` view for the MAO portal. The RSBSA lookup
      needs 004 and 005 on a new database too; see
      [RSBSA_INTEGRATION.md](docs/RSBSA_INTEGRATION.md).
    - [`supabase/seed.sql`](supabase/seed.sql) — populates: **working login

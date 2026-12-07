@@ -37,9 +37,25 @@ class CropDeclaration extends Equatable {
     this.notes,
     this.createdAt,
     this.updatedAt,
+    this.plantingId,
+    this.cycleNumber,
   });
 
   final String id;
+
+  /// `PLT-YYYY-NNNNNN` — the public identifier of this one planting, issued by
+  /// the database when the row is first saved (migration 008) and never changed
+  /// afterwards. Distinct from [cropId], which only names the crop: a farmer
+  /// who plants okra three times has one crop ID and three Planting IDs.
+  ///
+  /// Null until the server has saved the row: in demo mode, after an offline
+  /// save, or on a database without migration 008. The app never makes one up.
+  final String? plantingId;
+
+  /// How many times this farmer has planted [cropId] on [farmId], this planting
+  /// included (1, 2, 3 …). Issued by the database alongside [plantingId]; not
+  /// reset by a new year. Null in the same cases as [plantingId].
+  final int? cycleNumber;
   final String farmerId;
   final String farmId;
   final String cropId;
@@ -108,6 +124,8 @@ class CropDeclaration extends Equatable {
         notes: asStringOrNull(map['notes']),
         createdAt: asDate(map['created_at']),
         updatedAt: asDate(map['updated_at']),
+        plantingId: asStringOrNull(map['planting_id']),
+        cycleNumber: asIntOrNull(map['cycle_number']),
       );
 
   Map<String, dynamic> toMap() => {
@@ -131,6 +149,11 @@ class CropDeclaration extends Equatable {
         'notes': notes,
         'created_at': dateToWire(createdAt),
         'updated_at': dateToWire(updatedAt),
+        // Issued by the database. Kept here so the offline cache remembers
+        // them; left out while unknown, so a new planting never sends one, and
+        // the database ignores any value it is sent.
+        'planting_id': ?plantingId,
+        'cycle_number': ?cycleNumber,
       };
 
   CropDeclaration copyWith({
@@ -172,6 +195,8 @@ class CropDeclaration extends Equatable {
         notes: notes ?? this.notes,
         createdAt: createdAt,
         updatedAt: updatedAt ?? this.updatedAt,
+        plantingId: plantingId,
+        cycleNumber: cycleNumber,
       );
 
   String get cropName => CropCatalog.nameFor(cropId);
@@ -207,5 +232,7 @@ class CropDeclaration extends Equatable {
         companionCropIds,
         bagsakanId,
         recordedBy,
+        plantingId,
+        cycleNumber,
       ];
 }

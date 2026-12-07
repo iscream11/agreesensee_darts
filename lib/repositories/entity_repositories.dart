@@ -56,6 +56,33 @@ class DeclarationRepository extends SyncedRepository<CropDeclaration> {
   /// Declarations within a barangay (cooperative scope).
   Future<List<CropDeclaration>> forBarangay(String barangay) =>
       fetchAll(column: 'barangay', equals: barangay, orderBy: 'planting_date');
+
+  /// The planting with this Planting ID (`PLT-2026-000001`), or null if there
+  /// is none. Offline, only plantings already synced to this device are found.
+  Future<CropDeclaration?> byPlantingId(String plantingId) async {
+    final rows = await fetchAll(
+        column: 'planting_id', equals: plantingId.trim().toUpperCase());
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  /// Every cycle of [cropId] that [farmerId] has planted on [farmId], first
+  /// cycle first. Each is its own record with its own harvest, so a new cycle
+  /// never replaces an earlier one.
+  Future<List<CropDeclaration>> cycleHistory({
+    required String farmerId,
+    required String farmId,
+    required String cropId,
+  }) async {
+    final cycles = (await forFarmer(farmerId))
+        .where((d) => d.farmId == farmId && d.cropId == cropId)
+        .toList()
+      ..sort((a, b) {
+        final byCycle = (a.cycleNumber ?? 1 << 30)
+            .compareTo(b.cycleNumber ?? 1 << 30);
+        return byCycle != 0 ? byCycle : a.plantingDate.compareTo(b.plantingDate);
+      });
+    return cycles;
+  }
 }
 
 /// Expenses (`expenses` table) feeding the P&L ledger.
