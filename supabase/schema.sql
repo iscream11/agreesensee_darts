@@ -371,8 +371,11 @@ create table if not exists public.calamity_reports (
   description          text,
   photo_urls           text[] not null default '{}',
   verifier_note        text,
+  verified_by          uuid references public.profiles(id),
+  verified_at          timestamptz,
   created_at           timestamptz not null default now()
 );
+create index if not exists calamity_status_idx   on public.calamity_reports(status);
 create index if not exists calamity_farmer_idx   on public.calamity_reports(farmer_id);
 create index if not exists calamity_barangay_idx  on public.calamity_reports(barangay);
 
@@ -804,3 +807,22 @@ revoke all on function public.crop_declarations_identity()
 
 revoke all on table public.planting_monitor from anon, authenticated, public;
 grant select on table public.planting_monitor to anon, authenticated;
+
+-- 8. Report photos (migration 009) ---------------------------------------------
+-- Public-read bucket for the photos attached to calamity reports and farms.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values (
+  'report-photos', 'report-photos', true, 5242880,
+  array['image/jpeg', 'image/png', 'image/webp']
+)
+on conflict (id) do update
+  set public             = excluded.public,
+      file_size_limit    = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "report photos: anyone can read"   on storage.objects;
+drop policy if exists "report photos: anyone can upload" on storage.objects;
+create policy "report photos: anyone can read"
+  on storage.objects for select using (bucket_id = 'report-photos');
+create policy "report photos: anyone can upload"
+  on storage.objects for insert with check (bucket_id = 'report-photos');

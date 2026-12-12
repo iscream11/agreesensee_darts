@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/constants/app_constants.dart';
+import '../core/logic/calamity_review.dart';
 import '../core/logic/crop_calendar_engine.dart';
 import '../core/logic/harvest_sync_engine.dart';
 import '../core/logic/recommendation_engine.dart';
@@ -127,6 +128,21 @@ final calamityProvider =
   final profile = ref.watch(farmerContextProvider);
   if (profile == null) return const [];
   return ref.watch(calamityRepositoryProvider).forFarmer(profile.id);
+});
+
+/// Every calamity report across the municipality, newest first — the queue the
+/// technician, BAW and MAO review.
+final allCalamitiesProvider =
+    FutureProvider.autoDispose<List<CalamityReport>>((ref) async {
+  final all = await ref.watch(calamityRepositoryProvider).all();
+  return [...all]..sort((a, b) =>
+      (b.createdAt ?? b.occurredOn).compareTo(a.createdAt ?? a.occurredOn));
+});
+
+/// Reports still waiting on a decision (submitted or under review).
+final openCalamityCountProvider = Provider.autoDispose<int>((ref) {
+  final all = ref.watch(allCalamitiesProvider).valueOrNull ?? const [];
+  return all.where(CalamityReview.isOpen).length;
 });
 
 /// The farmer's post-harvest production reports.

@@ -4,6 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/cache/local_cache.dart';
 import '../core/config/app_config.dart';
+import '../core/media/photo_service.dart';
 import '../core/network/connectivity_service.dart';
 import '../data/agronomy_dataset.dart';
 import '../data/market_dataset.dart';
@@ -52,6 +53,11 @@ final calibrationProvider = Provider<Map<String, CropCalibration>>(
 /// suitability map. Overridden in `main()` with the asset-loaded instance.
 final agronomyDatasetProvider = Provider<AgronomyDataset>(
   (ref) => AgronomyDataset.empty,
+);
+
+/// Captures report / farm photos and uploads them to Supabase Storage.
+final photoServiceProvider = Provider<PhotoService>(
+  (ref) => PhotoService(client: ref.watch(supabaseClientProvider)),
 );
 
 final connectivityServiceProvider =

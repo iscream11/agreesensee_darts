@@ -11,6 +11,7 @@ import '../../providers/auth_controller.dart';
 import '../../providers/data_providers.dart';
 import '../farmer/declaration_form_screen.dart';
 import '../shared/bagsakan_supply_widgets.dart';
+import '../shared/calamity_review_screen.dart';
 import '../shared/farmer_verification_actions.dart';
 import '../shared/registry_widgets.dart';
 import 'tech_bagsakan_screen.dart';
@@ -42,6 +43,7 @@ class TechDashboardScreen extends ConsumerWidget {
           ref.invalidate(allProductionReportsProvider);
           ref.invalidate(bagsakansProvider);
           ref.invalidate(bagsakanSaturationProvider);
+          ref.invalidate(allCalamitiesProvider);
         },
         child: CustomScrollView(
           slivers: [
@@ -82,6 +84,8 @@ class TechDashboardScreen extends ConsumerWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    const CalamityInboxCard(),
+                    const SizedBox(height: 16),
                     AsyncValueView(
                       value: registryAsync,
                       onRetry: () => ref.invalidate(registrySummaryProvider),

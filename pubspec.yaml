@@ -36,6 +36,10 @@ dependencies:
 
   # Runtime environment (.env) for Supabase credentials
   flutter_dotenv: ^5.2.1
+  image_picker: ^1.2.4
+  path_provider: ^2.1.6
+  flutter_local_notifications: ^23.0.4
+  timezone: ^0.11.2
 
 dev_dependencies:
   flutter_test:

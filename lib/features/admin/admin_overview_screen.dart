@@ -12,6 +12,7 @@ import '../../models/profile.dart';
 import '../../providers/auth_controller.dart';
 import '../../providers/data_providers.dart';
 import '../shared/bagsakan_supply_widgets.dart';
+import '../shared/calamity_review_screen.dart';
 import '../shared/record_breakdown.dart';
 import '../shared/registry_widgets.dart';
 import 'admin_farmer_detail_screen.dart';
@@ -62,6 +63,8 @@ class AdminOverviewScreen extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             children: [
               const DataSourceNote(),
+              const SizedBox(height: 12),
+              const CalamityInboxCard(),
               const SizedBox(height: 12),
               RegistryMetricGrid(
                 summary: s,

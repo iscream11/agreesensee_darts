@@ -15,6 +15,7 @@ import '../../providers/auth_controller.dart';
 import '../../providers/data_providers.dart';
 import '../shared/record_breakdown.dart';
 import 'crop_calendar_screen.dart';
+import 'notifications_screen.dart';
 import 'declaration_detail_screen.dart';
 import 'declaration_form_screen.dart';
 import 'logbook_form_screen.dart';
@@ -73,6 +74,7 @@ class FarmerDashboardScreen extends ConsumerWidget {
                 ],
               ),
               actions: [
+                if (!ref.watch(isActingForFarmerProvider)) const AlertBell(),
                 Padding(
                   padding: const EdgeInsets.only(right: 12),
                   child: CircleAvatar(

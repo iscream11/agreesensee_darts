@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/constants/app_constants.dart';
+import '../core/logic/calamity_review.dart';
 import '../core/logic/crop_calendar_engine.dart';
+import '../core/media/photo_service.dart';
 import '../core/utils/id_gen.dart';
 import '../models/bagsakan.dart';
 import '../models/calamity_report.dart';
@@ -29,7 +31,14 @@ class AppActions {
 
   // ── Farms ────────────────────────────────────────────────────────────────
   Future<Farm> saveFarm(Farm farm) async {
-    final saved = await ref.read(farmRepositoryProvider).save(farm);
+    // Upload any new farm photos first; one that cannot go yet (no signal) stays
+    // on the phone and is retried by [syncPendingPhotos].
+    final photos = await ref
+        .read(photoServiceProvider)
+        .persist(farm.photoUrls, folder: 'farms/${farm.ownerId}/${farm.id}');
+    final saved = await ref
+        .read(farmRepositoryProvider)
+        .save(farm.copyWith(photoUrls: photos));
     ref.invalidate(farmsProvider);
     ref.invalidate(allFarmsProvider);
     ref.invalidate(farmsForFarmerProvider(farm.ownerId));
@@ -399,8 +408,96 @@ class AppActions {
 
   // ── Calamity reports ────────────────────────────────────────────────────────
   Future<void> saveCalamity(CalamityReport report) async {
-    await ref.read(calamityRepositoryProvider).save(report);
+    final photos = await ref.read(photoServiceProvider).persist(
+        report.photoUrls,
+        folder: 'calamity/${report.farmerId}/${report.id}');
+    await ref
+        .read(calamityRepositoryProvider)
+        .save(report.copyWith(photoUrls: photos));
     ref.invalidate(calamityProvider);
+    ref.invalidate(allCalamitiesProvider);
+  }
+
+  /// Uploads photos that were taken without a connection for the farmer whose
+  /// records are open, and saves the resulting URLs. Returns how many photos are
+  /// still waiting. Cheap when there is nothing to do, so it is safe to call
+  /// whenever connectivity returns.
+  Future<int> syncPendingPhotos() async {
+    final farmer = ref.read(farmerContextProvider);
+    if (farmer == null || ref.read(isDemoModeProvider)) return 0;
+    final photos = ref.read(photoServiceProvider);
+    var remaining = 0;
+
+    final calamityRepo = ref.read(calamityRepositoryProvider);
+    var calamityChanged = false;
+    for (final r in await calamityRepo.forFarmer(farmer.id)) {
+      if (!PhotoRef.anyPending(r.photoUrls)) continue;
+      final uploaded = await photos.persist(r.photoUrls,
+          folder: 'calamity/${r.farmerId}/${r.id}');
+      remaining += uploaded.where((u) => !PhotoRef.isRemote(u)).length;
+      if (uploaded.join('|') != r.photoUrls.join('|')) {
+        await calamityRepo.save(r.copyWith(photoUrls: uploaded));
+        calamityChanged = true;
+      }
+    }
+
+    final farmRepo = ref.read(farmRepositoryProvider);
+    var farmChanged = false;
+    for (final f in await farmRepo.forOwner(farmer.id)) {
+      if (!PhotoRef.anyPending(f.photoUrls)) continue;
+      final uploaded = await photos.persist(f.photoUrls,
+          folder: 'farms/${f.ownerId}/${f.id}');
+      remaining += uploaded.where((u) => !PhotoRef.isRemote(u)).length;
+      if (uploaded.join('|') != f.photoUrls.join('|')) {
+        await farmRepo.save(f.copyWith(photoUrls: uploaded));
+        farmChanged = true;
+      }
+    }
+
+    if (calamityChanged) {
+      ref.invalidate(calamityProvider);
+      ref.invalidate(allCalamitiesProvider);
+    }
+    if (farmChanged) {
+      ref.invalidate(farmsProvider);
+      ref.invalidate(allFarmsProvider);
+    }
+    return remaining;
+  }
+
+  /// A technician, BAW or MAO moves [report] to [next], with a [note] the farmer
+  /// can read. Enforces [CalamityReview.allowedNext], requires a reason for a
+  /// decline, and stamps who decided and when. The change is only reported as
+  /// saved once the server has it: another portal has to see it.
+  Future<CalamityReport> reviewCalamity(
+    CalamityReport report,
+    VerificationStatus next, {
+    String? note,
+  }) async {
+    final reviewer = _requireStaff();
+    if (!CalamityReview.allowedNext(reviewer.role, report.status)
+        .contains(next)) {
+      throw StateError('A ${reviewer.role.label} cannot move a report from '
+          '${report.status.label} to ${next.label}.');
+    }
+    final trimmed = note?.trim();
+    final hasNote = trimmed != null && trimmed.isNotEmpty;
+    if (CalamityReview.requiresNote(next) && !hasNote) {
+      throw ArgumentError(
+          'Say why the report is declined — the farmer will read it.');
+    }
+    final saved = await ref.read(calamityRepositoryProvider).save(
+          report.copyWith(
+            status: next,
+            verifierNote: hasNote ? trimmed : report.verifierNote,
+            verifiedBy: reviewer.id,
+            verifiedAt: DateTime.now(),
+          ),
+          requireServer: !ref.read(isDemoModeProvider),
+        );
+    ref.invalidate(allCalamitiesProvider);
+    ref.invalidate(calamityProvider);
+    return saved;
   }
 
   // ── Production reports (post-harvest P&L & bagsakan delivery tracking) ────

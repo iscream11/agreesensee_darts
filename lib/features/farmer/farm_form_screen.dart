@@ -5,6 +5,8 @@ import '../../core/constants/app_constants.dart';
 import '../../core/utils/id_gen.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/form_fields.dart';
+import '../../core/widgets/photo_widgets.dart';
+import '../../repositories/synced_repository.dart';
 import '../../models/farm.dart';
 import '../../providers/app_actions.dart';
 import '../../providers/auth_controller.dart';
@@ -27,6 +29,7 @@ class _FarmFormScreenState extends ConsumerState<FarmFormScreen> {
   String? _barangay;
   final Set<String> _previousCrops = {};
   bool _saving = false;
+  List<String> _photos = const [];
 
   bool get _isEdit => widget.existing != null;
 
@@ -40,6 +43,7 @@ class _FarmFormScreenState extends ConsumerState<FarmFormScreen> {
       _activities.text = e.previousActivities ?? '';
       _barangay = e.barangay;
       _previousCrops.addAll(e.previousCrops);
+      _photos = e.photoUrls;
     } else {
       _barangay = ref.read(farmerContextProvider)?.barangay;
     }
@@ -75,10 +79,19 @@ class _FarmFormScreenState extends ConsumerState<FarmFormScreen> {
           _activities.text.trim().isEmpty ? null : _activities.text.trim(),
       latitude: base?.latitude,
       longitude: base?.longitude,
-      photoUrls: base?.photoUrls ?? const [],
+      photoUrls: _photos,
       createdAt: base?.createdAt ?? DateTime.now(),
     );
-    await ref.read(appActionsProvider).saveFarm(farm);
+    try {
+      await ref.read(appActionsProvider).saveFarm(farm);
+    } on Object catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Farm not saved: ${writeErrorMessage(e)}')));
+      }
+      return;
+    }
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -131,6 +144,14 @@ class _FarmFormScreenState extends ConsumerState<FarmFormScreen> {
               controller: _activities,
               hint: 'e.g. Rice paddy in wet season, vegetables in dry season',
               maxLines: 3,
+            ),
+            const SizedBox(height: 18),
+            PhotoPickerField(
+              label: 'Farm photos (optional)',
+              hint: 'A photo of the parcel helps the barangay technician confirm '
+                  'your farm during validation.',
+              photos: _photos,
+              onChanged: (v) => setState(() => _photos = v),
             ),
             const SizedBox(height: 24),
             FilledButton.icon(

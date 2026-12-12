@@ -177,6 +177,9 @@ class CalamityRepository extends SyncedRepository<CalamityReport> {
   Future<List<CalamityReport>> forFarmer(String farmerId) =>
       fetchAll(column: 'farmer_id', equals: farmerId, orderBy: 'occurred_on');
 
+  /// Every farmer's reports — the review queue for technicians and the MAO.
+  Future<List<CalamityReport>> all() => fetchAll(orderBy: 'occurred_on');
+
   Future<List<CalamityReport>> forBarangay(String barangay) =>
       fetchAll(column: 'barangay', equals: barangay, orderBy: 'occurred_on');
 }

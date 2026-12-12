@@ -7,6 +7,8 @@ import '../../core/utils/formatters.dart';
 import '../../core/utils/id_gen.dart';
 import '../../core/utils/validators.dart';
 import '../../core/widgets/form_fields.dart';
+import '../../core/widgets/photo_widgets.dart';
+import '../../repositories/synced_repository.dart';
 import '../../models/calamity_report.dart';
 import '../../models/enums.dart';
 import '../../providers/app_actions.dart';
@@ -36,6 +38,7 @@ class _CalamityFormScreenState extends ConsumerState<CalamityFormScreen> {
   String? _declarationId;
   double _lossPercent = 25;
   bool _saving = false;
+  List<String> _photos = const [];
 
   @override
   void initState() {
@@ -85,13 +88,27 @@ class _CalamityFormScreenState extends ConsumerState<CalamityFormScreen> {
           double.tryParse(_lossValue.text.replaceAll(',', '')),
       description:
           _description.text.trim().isEmpty ? null : _description.text.trim(),
+      photoUrls: _photos,
       createdAt: DateTime.now(),
     );
-    await ref.read(appActionsProvider).saveCalamity(report);
+    try {
+      await ref.read(appActionsProvider).saveCalamity(report);
+    } on Object catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Report not saved: ${writeErrorMessage(e)}')));
+      }
+      return;
+    }
     if (mounted) {
+      final waiting = _photos.any((p) => !p.startsWith('http'))
+          ? ' Photos will upload when you have signal.'
+          : '';
       Navigator.of(context).pop();
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Incident reported — submitted for verification')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+              'Incident reported — submitted for verification.$waiting')));
     }
   }
 
@@ -194,6 +211,14 @@ class _CalamityFormScreenState extends ConsumerState<CalamityFormScreen> {
               hint: 'Describe the damage and circumstances',
               maxLines: 3,
               validator: (v) => Validators.required(v, field: 'Description'),
+            ),
+            const SizedBox(height: 18),
+            PhotoPickerField(
+              label: 'Photos of the damage (recommended)',
+              hint: 'Show the affected field from a few sides. Photos are what the '
+                  'technician and MAO check first when verifying a subsidy claim.',
+              photos: _photos,
+              onChanged: (v) => setState(() => _photos = v),
             ),
             const SizedBox(height: 24),
             FilledButton.icon(

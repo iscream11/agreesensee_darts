@@ -11,6 +11,8 @@ import '../../models/logbook_entry.dart';
 import '../../providers/app_actions.dart';
 import '../../providers/data_providers.dart';
 import '../../repositories/synced_repository.dart';
+import '../../core/widgets/photo_widgets.dart';
+import '../shared/calamity_review_screen.dart' show ReviewOutcome;
 import 'calamity_form_screen.dart';
 import 'crop_calendar_screen.dart';
 import 'logbook_form_screen.dart';
@@ -296,6 +298,12 @@ class _CalamityCard extends StatelessWidget {
               Text(report.description!,
                   style: theme.textTheme.bodySmall),
             ],
+            if (report.photoUrls.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              PhotoStrip(photos: report.photoUrls),
+            ],
+            const SizedBox(height: 12),
+            ReviewOutcome(report: report),
           ],
         ),
       ),

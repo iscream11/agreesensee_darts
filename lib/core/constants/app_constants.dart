@@ -7,6 +7,11 @@ import '../../models/enums.dart';
 class AppConstants {
   const AppConstants._();
 
+  /// How far ahead crop-calendar reminders are scheduled on the phone. Android
+  /// keeps at most ~500 pending alarms, and the plan is rebuilt every time the
+  /// app opens, so a month ahead is plenty.
+  static const int reminderHorizonDays = 30;
+
   /// The 48 barangays of Tubungan, Iloilo (the pilot municipality). Sourced from
   /// the official PSGC listing; "Poblacion" is split into its three urban zones.
   static const List<String> barangays = <String>[

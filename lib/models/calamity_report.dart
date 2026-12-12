@@ -21,6 +21,8 @@ class CalamityReport extends Equatable {
     this.description,
     this.photoUrls = const [],
     this.verifierNote,
+    this.verifiedBy,
+    this.verifiedAt,
     this.createdAt,
   });
 
@@ -40,6 +42,10 @@ class CalamityReport extends Equatable {
   final String? description;
   final List<String> photoUrls;
   final String? verifierNote;
+
+  /// The staff account that last moved the report to [status], and when.
+  final String? verifiedBy;
+  final DateTime? verifiedAt;
   final DateTime? createdAt;
 
   factory CalamityReport.fromMap(Map<String, dynamic> map) => CalamityReport(
@@ -57,6 +63,8 @@ class CalamityReport extends Equatable {
         description: asStringOrNull(map['description']),
         photoUrls: asStringList(map['photo_urls']),
         verifierNote: asStringOrNull(map['verifier_note']),
+        verifiedBy: asStringOrNull(map['verified_by']),
+        verifiedAt: asDate(map['verified_at']),
         createdAt: asDate(map['created_at']),
       );
 
@@ -75,12 +83,17 @@ class CalamityReport extends Equatable {
         'description': description,
         'photo_urls': photoUrls,
         'verifier_note': verifierNote,
+        'verified_by': verifiedBy,
+        'verified_at': dateToWire(verifiedAt),
         'created_at': dateToWire(createdAt),
       };
 
   CalamityReport copyWith({
     VerificationStatus? status,
     String? verifierNote,
+    String? verifiedBy,
+    DateTime? verifiedAt,
+    List<String>? photoUrls,
   }) =>
       CalamityReport(
         id: id,
@@ -95,8 +108,10 @@ class CalamityReport extends Equatable {
         cropId: cropId,
         estimatedLossValue: estimatedLossValue,
         description: description,
-        photoUrls: photoUrls,
+        photoUrls: photoUrls ?? this.photoUrls,
         verifierNote: verifierNote ?? this.verifierNote,
+        verifiedBy: verifiedBy ?? this.verifiedBy,
+        verifiedAt: verifiedAt ?? this.verifiedAt,
         createdAt: createdAt,
       );
 
@@ -110,5 +125,8 @@ class CalamityReport extends Equatable {
         affectedAreaHa,
         lossPercent,
         status,
+        photoUrls,
+        verifierNote,
+        verifiedAt,
       ];
 }
