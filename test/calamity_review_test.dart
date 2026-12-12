@@ -246,7 +246,8 @@ void main() {
       tester.view.devicePixelRatio = 2.0;
       addTearDown(tester.view.reset);
 
-      final c = await signedIn(DemoSeed.technicianId);
+      // Real timers: the sign-in restore cannot run inside the test's fake clock.
+      final c = (await tester.runAsync(() => signedIn(DemoSeed.technicianId)))!;
       await tester.pumpWidget(UncontrolledProviderScope(
         container: c,
         child: MaterialApp(
@@ -259,15 +260,16 @@ void main() {
 
       await tester.tap(find.text('35% loss'));
       await tester.pumpAndSettle();
-      // Under review → a technician may verify or decline.
+      // Under review → a technician may verify or decline. The buttons sit
+      // below the details, so scroll to them.
+      await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('calamity-action-verified')), 300);
       expect(find.byKey(const ValueKey('calamity-action-verified')),
           findsOneWidget);
       expect(find.byKey(const ValueKey('calamity-action-endorsed')),
           findsNothing);
 
       // Declining needs a reason.
-      await tester.ensureVisible(
-          find.byKey(const ValueKey('calamity-action-declined')));
       await tester.tap(find.byKey(const ValueKey('calamity-action-declined')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('calamity-decision-confirm')));
@@ -277,8 +279,6 @@ void main() {
       // Verifying goes through and the queue no longer lists it as open.
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(
-          find.byKey(const ValueKey('calamity-action-verified')));
       await tester.tap(find.byKey(const ValueKey('calamity-action-verified')));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -286,16 +286,14 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('calamity-decision-confirm')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(
-          (await c.read(allCalamitiesProvider.future))
-              .firstWhere((r) => r.id == 'cal-1')
-              .status,
+      final after = (await tester.runAsync(() => c.read(allCalamitiesProvider.future)))!;
+      expect(after.firstWhere((r) => r.id == 'cal-1').status,
           VerificationStatus.verified);
       expect(c.read(openCalamityCountProvider), 0);
     });
 
     testWidgets('the inbox card counts what is waiting', (tester) async {
-      final c = await signedIn(DemoSeed.maoId);
+      final c = (await tester.runAsync(() => signedIn(DemoSeed.maoId)))!;
       await tester.pumpWidget(UncontrolledProviderScope(
         container: c,
         child: MaterialApp(

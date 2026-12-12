@@ -39,8 +39,9 @@ class CalamityInboxCard extends ConsumerWidget {
           ? 'Loading…'
           : '$total on record',
       icon: Icons.report_problem_outlined,
-      onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
-          builder: (_) => const CalamityReviewScreen())),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => const CalamityReviewScreen()),
+      ),
       child: Row(
         children: [
           Container(
@@ -50,12 +51,15 @@ class CalamityInboxCard extends ConsumerWidget {
                   .withValues(alpha: 0.12),
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Text('$open',
-                key: const ValueKey('calamity-open-count'),
-                style: TextStyle(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w900,
-                    color: open > 0 ? AppColors.danger : AppColors.success)),
+            child: Text(
+              '$open',
+              key: const ValueKey('calamity-open-count'),
+              style: TextStyle(
+                fontSize: 24,
+                fontWeight: FontWeight.w900,
+                color: open > 0 ? AppColors.danger : AppColors.success,
+              ),
+            ),
           ),
           const SizedBox(width: 14),
           Expanded(
@@ -63,10 +67,10 @@ class CalamityInboxCard extends ConsumerWidget {
               open == 0
                   ? 'Nothing is waiting for review.'
                   : open == 1
-                      ? '1 report is waiting for a decision — verify the '
-                          'damage so the farmer can be endorsed for subsidy.'
-                      : '$open reports are waiting for a decision — verify the '
-                          'damage so farmers can be endorsed for subsidy.',
+                  ? '1 report is waiting for a decision — verify the '
+                        'damage so the farmer can be endorsed for subsidy.'
+                  : '$open reports are waiting for a decision — verify the '
+                        'damage so farmers can be endorsed for subsidy.',
               style: theme.textTheme.bodyMedium,
             ),
           ),
@@ -150,8 +154,8 @@ class _CalamityReviewScreenState extends ConsumerState<CalamityReviewScreen> {
                       farmer: farmerById[r.farmerId],
                       onTap: () => Navigator.of(context).push(
                         MaterialPageRoute<void>(
-                            builder: (_) =>
-                                CalamityDetailScreen(reportId: r.id)),
+                          builder: (_) => CalamityDetailScreen(reportId: r.id),
+                        ),
                       ),
                     ),
               ],
@@ -209,7 +213,8 @@ class _Filters extends StatelessWidget {
                 const SizedBox(width: 8),
                 ChoiceChip(
                   label: Text(
-                      '${s.label} (${all.where((r) => r.status == s).length})'),
+                    '${s.label} (${all.where((r) => r.status == s).length})',
+                  ),
                   selected: !openOnly && status == s,
                   onSelected: (_) => onStatus(s),
                 ),
@@ -228,7 +233,9 @@ class _Filters extends StatelessWidget {
           ),
           items: [
             const DropdownMenuItem<String?>(
-                value: null, child: Text('All barangays')),
+              value: null,
+              child: Text('All barangays'),
+            ),
             for (final b in AppConstants.barangays)
               DropdownMenuItem<String?>(value: b, child: Text(b)),
           ],
@@ -240,8 +247,11 @@ class _Filters extends StatelessWidget {
 }
 
 class _ReportTile extends StatelessWidget {
-  const _ReportTile(
-      {required this.report, required this.farmer, required this.onTap});
+  const _ReportTile({
+    required this.report,
+    required this.farmer,
+    required this.onTap,
+  });
 
   final CalamityReport report;
   final Profile? farmer;
@@ -254,8 +264,8 @@ class _ReportTile extends StatelessWidget {
     final lossColor = loss >= 50
         ? AppColors.danger
         : loss >= 25
-            ? AppColors.warning
-            : AppColors.riskModerate;
+        ? AppColors.warning
+        : AppColors.riskModerate;
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
       child: InkWell(
@@ -274,38 +284,55 @@ class _ReportTile extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(farmer?.fullName ?? 'Unknown farmer',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontWeight: FontWeight.w800)),
+                    Text(
+                      farmer?.fullName ?? 'Unknown farmer',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w800),
+                    ),
                     Text(
                       '${report.type.label} • ${report.barangay} • '
                       '${Fmt.dateShort(report.occurredOn)}',
                       style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant),
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
                     const SizedBox(height: 6),
-                    Row(
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 2,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Text('${loss.toStringAsFixed(0)}% loss',
-                            style: TextStyle(
-                                fontWeight: FontWeight.w800, color: lossColor)),
-                        const SizedBox(width: 12),
-                        Icon(
-                          report.photoUrls.isEmpty
-                              ? Icons.no_photography_outlined
-                              : Icons.photo_outlined,
-                          size: 16,
-                          color: report.photoUrls.isEmpty
-                              ? AppColors.warning
-                              : theme.colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 4),
                         Text(
-                          report.photoUrls.isEmpty
-                              ? 'No photos'
-                              : '${report.photoUrls.length}',
-                          style: theme.textTheme.bodySmall,
+                          '${loss.toStringAsFixed(0)}% loss',
+                          style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: lossColor,
+                          ),
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              report.photoUrls.isEmpty
+                                  ? Icons.no_photography_outlined
+                                  : Icons.photo_outlined,
+                              size: 16,
+                              color: report.photoUrls.isEmpty
+                                  ? AppColors.warning
+                                  : theme.colorScheme.onSurfaceVariant,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                report.photoUrls.isEmpty
+                                    ? 'No photos'
+                                    : '${report.photoUrls.length}',
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -346,15 +373,17 @@ class CalamityDetailScreen extends ConsumerWidget {
       return Scaffold(
         appBar: AppBar(title: const Text('Calamity report')),
         body: const EmptyState(
-            icon: Icons.search_off,
-            title: 'Report not found',
-            message: 'It may have been removed. Go back and refresh.'),
+          icon: Icons.search_off,
+          title: 'Report not found',
+          message: 'It may have been removed. Go back and refresh.',
+        ),
       );
     }
 
     final farmer = farmers.where((f) => f.id == report.farmerId).firstOrNull;
-    final declaration =
-        declarations.where((d) => d.id == report.declarationId).firstOrNull;
+    final declaration = declarations
+        .where((d) => d.id == report.declarationId)
+        .firstOrNull;
     final reviewer = staff.where((s) => s.id == report.verifiedBy).firstOrNull;
     final actions = me == null
         ? const <VerificationStatus>[]
@@ -371,8 +400,10 @@ class CalamityDetailScreen extends ConsumerWidget {
               StatusChip.verification(report.status),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(CalamityReview.explain(report.status),
-                    style: theme.textTheme.bodySmall),
+                child: Text(
+                  CalamityReview.explain(report.status),
+                  style: theme.textTheme.bodySmall,
+                ),
               ),
             ],
           ),
@@ -383,18 +414,28 @@ class CalamityDetailScreen extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(farmer?.fullName ?? 'Unknown farmer',
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w800, fontSize: 16)),
+                Text(
+                  farmer?.fullName ?? 'Unknown farmer',
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
                 if (farmer != null) ...[
-                  Text(farmerReferenceLine(farmer),
-                      style: theme.textTheme.bodySmall),
+                  Text(
+                    farmerReferenceLine(farmer),
+                    style: theme.textTheme.bodySmall,
+                  ),
                   if (farmer.contactNumber != null)
-                    Text('Contact: ${farmer.contactNumber}',
-                        style: theme.textTheme.bodySmall),
+                    Text(
+                      'Contact: ${farmer.contactNumber}',
+                      style: theme.textTheme.bodySmall,
+                    ),
                 ],
-                Text('Brgy. ${report.barangay}',
-                    style: theme.textTheme.bodySmall),
+                Text(
+                  'Brgy. ${report.barangay}',
+                  style: theme.textTheme.bodySmall,
+                ),
               ],
             ),
           ),
@@ -408,12 +449,13 @@ class CalamityDetailScreen extends ConsumerWidget {
                 _Fact('Crop loss', '${report.lossPercent.toStringAsFixed(0)}%'),
                 _Fact('Affected area', Fmt.area(report.affectedAreaHa)),
                 if (report.estimatedLossValue != null)
-                  _Fact('Estimated loss',
-                      Fmt.peso(report.estimatedLossValue!)),
+                  _Fact('Estimated loss', Fmt.peso(report.estimatedLossValue!)),
                 if (declaration != null)
-                  _Fact('Affected crop',
-                      '${declaration.cropName} • ${declaration.variety} '
-                      '(${Fmt.area(declaration.areaHa)})'),
+                  _Fact(
+                    'Affected crop',
+                    '${declaration.cropName} • ${declaration.variety} '
+                        '(${Fmt.area(declaration.areaHa)})',
+                  ),
                 if (report.createdAt != null)
                   _Fact('Reported', Fmt.dateTime(report.createdAt)),
                 if (report.description != null) ...[
@@ -437,8 +479,10 @@ class CalamityDetailScreen extends ConsumerWidget {
                 ? Text(
                     'Without photos, confirm the damage on a field visit '
                     'before verifying.',
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: AppColors.warning))
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: AppColors.warning,
+                    ),
+                  )
                 : PhotoStrip(photos: report.photoUrls, size: 110),
           ),
           if (report.verifiedAt != null || report.verifierNote != null) ...[
@@ -469,10 +513,11 @@ class CalamityDetailScreen extends ConsumerWidget {
             Text(
               me != null && CalamityReview.canReview(me.role)
                   ? 'No further action is available to your role. The MAO can '
-                      'reopen a decided report.'
+                        'reopen a decided report.'
                   : 'You can view this report but not review it.',
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             )
           else
             Wrap(
@@ -492,8 +537,13 @@ class CalamityDetailScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _decide(BuildContext context, WidgetRef ref,
-      CalamityReport report, VerificationStatus next, Profile? farmer) async {
+  Future<void> _decide(
+    BuildContext context,
+    WidgetRef ref,
+    CalamityReport report,
+    VerificationStatus next,
+    Profile? farmer,
+  ) async {
     final note = await showDialog<String>(
       context: context,
       builder: (_) => _DecisionDialog(next: next, farmerName: farmer?.fullName),
@@ -505,10 +555,16 @@ class CalamityDetailScreen extends ConsumerWidget {
           .read(appActionsProvider)
           .reviewCalamity(report, next, note: note);
       messenger.showSnackBar(
-          SnackBar(content: Text('Report marked ${next.label}.')));
+        SnackBar(content: Text('Report marked ${next.label}.')),
+      );
     } on Object catch (e) {
-      messenger.showSnackBar(SnackBar(
-          content: Text('Not saved: ${e is ArgumentError ? e.message : writeErrorMessage(e)}')));
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Not saved: ${e is ArgumentError ? e.message : writeErrorMessage(e)}',
+          ),
+        ),
+      );
     }
   }
 }
@@ -520,22 +576,28 @@ class _Fact extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 3),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 120,
-              child: Text(label,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant)),
+    padding: const EdgeInsets.symmetric(vertical: 3),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          width: 120,
+          child: Text(
+            label,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
-            Expanded(
-                child: Text(value,
-                    style: const TextStyle(fontWeight: FontWeight.w600))),
-          ],
+          ),
         ),
-      );
+        Expanded(
+          child: Text(
+            value,
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
 class _ActionButton extends StatelessWidget {
@@ -547,14 +609,22 @@ class _ActionButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final (icon, label, color) = switch (next) {
       VerificationStatus.submitted => (Icons.undo, 'Reopen', AppColors.pending),
-      VerificationStatus.underReview =>
-        (Icons.manage_search, 'Start review', AppColors.info),
-      VerificationStatus.verified =>
-        (Icons.verified_outlined, 'Verify damage', AppColors.success),
-      VerificationStatus.endorsed =>
-        (Icons.workspace_premium_outlined, 'Endorse for subsidy', AppColors.success),
-      VerificationStatus.declined =>
-        (Icons.block, 'Decline', AppColors.danger),
+      VerificationStatus.underReview => (
+        Icons.manage_search,
+        'Start review',
+        AppColors.info,
+      ),
+      VerificationStatus.verified => (
+        Icons.verified_outlined,
+        'Verify damage',
+        AppColors.success,
+      ),
+      VerificationStatus.endorsed => (
+        Icons.workspace_premium_outlined,
+        'Endorse for subsidy',
+        AppColors.success,
+      ),
+      VerificationStatus.declined => (Icons.block, 'Decline', AppColors.danger),
     };
     final key = ValueKey('calamity-action-${next.wire}');
     return next == VerificationStatus.declined
@@ -655,13 +725,14 @@ class ReviewOutcome extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final declined = report.status == VerificationStatus.declined;
-    final good = report.status == VerificationStatus.verified ||
+    final good =
+        report.status == VerificationStatus.verified ||
         report.status == VerificationStatus.endorsed;
     final color = declined
         ? AppColors.danger
         : good
-            ? AppColors.success
-            : theme.colorScheme.onSurfaceVariant;
+        ? AppColors.success
+        : theme.colorScheme.onSurfaceVariant;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(10),
@@ -672,18 +743,26 @@ class ReviewOutcome extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(CalamityReview.explain(report.status),
-              style: theme.textTheme.bodySmall?.copyWith(color: color)),
+          Text(
+            CalamityReview.explain(report.status),
+            style: theme.textTheme.bodySmall?.copyWith(color: color),
+          ),
           if (report.verifierNote != null) ...[
             const SizedBox(height: 4),
-            Text('Note: ${report.verifierNote}',
-                style: theme.textTheme.bodySmall
-                    ?.copyWith(fontWeight: FontWeight.w600)),
+            Text(
+              'Note: ${report.verifierNote}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ],
           if (report.verifiedAt != null)
-            Text(Fmt.date(report.verifiedAt),
-                style: theme.textTheme.labelSmall
-                    ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            Text(
+              Fmt.date(report.verifiedAt),
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
         ],
       ),
     );
