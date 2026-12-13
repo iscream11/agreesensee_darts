@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/constants/app_constants.dart';
 import '../../core/logic/calamity_review.dart';
+import '../../core/logic/logbook_evidence.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/widgets/async_value_view.dart';
@@ -485,6 +486,8 @@ class CalamityDetailScreen extends ConsumerWidget {
                   )
                 : PhotoStrip(photos: report.photoUrls, size: 110),
           ),
+          const SizedBox(height: 12),
+          _ActivityEvidence(report: report),
           if (report.verifiedAt != null || report.verifierNote != null) ...[
             const SizedBox(height: 12),
             SectionCard(
@@ -566,6 +569,124 @@ class CalamityDetailScreen extends ConsumerWidget {
         ),
       );
     }
+  }
+}
+
+/// The farmer's logbook for the weeks before the event, so the reviewer can
+/// check the claim against a dated record (Objective 4). Read-only, costs
+/// hidden, and informational: it never blocks a decision.
+class _ActivityEvidence extends ConsumerWidget {
+  const _ActivityEvidence({required this.report});
+
+  final CalamityReport report;
+
+  /// How many entries to list before the rest are summarised.
+  static const int _shown = 8;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final log = ref.watch(farmLogProvider(report.farmerId));
+
+    return SectionCard(
+      key: const Key('calamity-activity-evidence'),
+      title: 'Farm activity before the event',
+      subtitle: report.declarationId == null
+          ? 'From the farmer\'s logbook, all crops'
+          : 'From the farmer\'s logbook, affected crop only',
+      icon: Icons.menu_book_outlined,
+      child: AsyncValueView<List<FarmLogRow>>(
+        value: log,
+        onRetry: () => ref.invalidate(farmLogProvider(report.farmerId)),
+        data: (rows) {
+          final evidence = LogbookEvidence.from(
+            entries: [for (final r in rows) r.entry],
+            eventDate: report.occurredOn,
+            declarationId: report.declarationId,
+          );
+          final shown = evidence.inWindow.take(_shown).toList();
+          final hidden = evidence.inWindow.length - shown.length;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                evidence.headline,
+                key: const Key('calamity-activity-headline'),
+                style: const TextStyle(fontWeight: FontWeight.w700),
+              ),
+              if (evidence.inWindow.isEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Some farmers log late or not at all. Confirm on a field '
+                  'visit if the photos are not enough.',
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+              for (final e in shown)
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(e.activity.icon,
+                          size: 20, color: theme.colorScheme.primary),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              '${Fmt.date(e.performedOn)} • '
+                              '${e.activity.label}',
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w600),
+                            ),
+                            if (e.inputUsed != null)
+                              Text(
+                                e.quantity == null
+                                    ? e.inputUsed!
+                                    : '${e.inputUsed} — '
+                                        '${Fmt.number(e.quantity!)}'
+                                        '${e.unit == null ? '' : ' ${e.unit}'}',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            if (e.plannedActivityId != null)
+                              Text(
+                                'Ticked on the crop calendar',
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (hidden > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    '+ $hidden earlier ${hidden == 1 ? 'entry' : 'entries'} '
+                    'in the window',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              if (evidence.loggedAfter > 0)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    '${evidence.loggedAfter} '
+                    '${evidence.loggedAfter == 1 ? 'entry' : 'entries'} '
+                    'logged after the event.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
   }
 }
 
