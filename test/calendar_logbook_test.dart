@@ -411,7 +411,7 @@ void main() {
           of: find.text(title), matching: find.byType(ListTile));
       for (final text in [
         '${ActivityType.pestControl.label} • ${Fmt.date(today)}',
-        'Ampalaya • Galaxy',
+        'Ampalaya • Lowland',
         'From the crop calendar',
       ]) {
         expect(find.descendant(of: row, matching: find.text(text)),
@@ -655,7 +655,7 @@ void main() {
           matching: find.text('Add details')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('Ampalaya • Galaxy'), findsOneWidget);
+      expect(find.text('Ampalaya • Lowland'), findsOneWidget);
       expect(find.text('Crop (optional)'), findsNothing);
 
       await tester.tap(find.text('Save activity'));

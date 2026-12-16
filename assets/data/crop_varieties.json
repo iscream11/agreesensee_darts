@@ -1,87 +1,39 @@
 [
   {
     "crop_id": "ampalaya",
-    "variety": "Galaxy",
+    "variety": "Lowland",
     "maturity_days": 70,
-    "notes": "Hybrid; uniform long green fruit, market standard"
+    "notes": "Grown in lowland and highland areas; maturity is the crop baseline"
   },
   {
     "crop_id": "ampalaya",
-    "variety": "Mayon",
-    "maturity_days": 67,
-    "notes": "Early maturing hybrid, good for tight windows"
-  },
-  {
-    "crop_id": "ampalaya",
-    "variety": "Jade Star A",
-    "maturity_days": 72,
-    "notes": "Vigorous vine, heavier fruit set"
-  },
-  {
-    "crop_id": "ampalaya",
-    "variety": "Sta. Rita",
-    "maturity_days": 75,
-    "notes": "Open-pollinated; seed can be saved"
+    "variety": "Highland",
+    "maturity_days": 70,
+    "notes": "Grown in lowland and highland areas; maturity is the crop baseline"
   },
   {
     "crop_id": "eggplant",
-    "variety": "Casino",
+    "variety": "Lowland",
     "maturity_days": 80,
-    "notes": "Hybrid; long purple, strong local demand"
-  },
-  {
-    "crop_id": "eggplant",
-    "variety": "Fortuner",
-    "maturity_days": 76,
-    "notes": "Early, tolerant to bacterial wilt"
-  },
-  {
-    "crop_id": "eggplant",
-    "variety": "Long Purple",
-    "maturity_days": 86,
-    "notes": "Open-pollinated, lower seed cost"
-  },
-  {
-    "crop_id": "eggplant",
-    "variety": "Calibre",
-    "maturity_days": 83,
-    "notes": "Firm fruit, holds well in transport"
+    "notes": "Primarily grown in lowland areas; maturity is the crop baseline"
   },
   {
     "crop_id": "okra",
-    "variety": "Smooth Green",
+    "variety": "Lowland",
     "maturity_days": 55,
-    "notes": "Spineless, standard fresh-market pick"
-  },
-  {
-    "crop_id": "okra",
-    "variety": "Green Star",
-    "maturity_days": 53,
-    "notes": "Early and uniform"
-  },
-  {
-    "crop_id": "okra",
-    "variety": "Lady Finger",
-    "maturity_days": 59,
-    "notes": "Slender pod, preferred by some traders"
+    "notes": "Primarily grown in lowland areas; maturity is the crop baseline"
   },
   {
     "crop_id": "string_beans",
-    "variety": "Sandigan",
+    "variety": "Lowland",
     "maturity_days": 60,
-    "notes": "Long pod, reliable under wet conditions"
+    "notes": "Grown in lowland and highland areas; maturity is the crop baseline"
   },
   {
     "crop_id": "string_beans",
-    "variety": "Uni-6",
-    "maturity_days": 57,
-    "notes": "Early, concentrated set"
-  },
-  {
-    "crop_id": "string_beans",
-    "variety": "Batangas White",
-    "maturity_days": 65,
-    "notes": "Open-pollinated, pale pod"
+    "variety": "Highland",
+    "maturity_days": 60,
+    "notes": "Grown in lowland and highland areas; maturity is the crop baseline"
   },
   {
     "crop_id": "tomato",
@@ -127,21 +79,15 @@
   },
   {
     "crop_id": "squash",
-    "variety": "Suprema",
+    "variety": "Lowland",
     "maturity_days": 85,
-    "notes": "Hybrid; thick orange flesh"
+    "notes": "Grown in lowland and highland areas; maturity is the crop baseline"
   },
   {
     "crop_id": "squash",
-    "variety": "Rizalina",
-    "maturity_days": 89,
-    "notes": "Open-pollinated, long shelf life"
-  },
-  {
-    "crop_id": "squash",
-    "variety": "Sunshine",
-    "maturity_days": 82,
-    "notes": "Early, smaller fruit"
+    "variety": "Highland",
+    "maturity_days": 85,
+    "notes": "Grown in lowland and highland areas; maturity is the crop baseline"
   },
   {
     "crop_id": "pechay",

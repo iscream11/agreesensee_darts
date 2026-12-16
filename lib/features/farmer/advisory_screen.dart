@@ -278,7 +278,9 @@ class _SignalBars extends StatelessWidget {
   Widget build(BuildContext context) {
     // A null score is a signal that could not be measured (no demand on
     // record): its bar stays empty and says so instead of showing a number.
-    Widget bar(String label, double? value, Color color) => Padding(
+    // [text] replaces the percentage when the figure shown is not the fill.
+    Widget bar(String label, double? value, Color color, {String? text}) =>
+        Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
           child: Row(
             children: [
@@ -291,7 +293,8 @@ class _SignalBars extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Text(
-                value == null ? 'Not rated' : '${(value * 100).round()}%',
+                text ??
+                    (value == null ? 'Not rated' : '${(value * 100).round()}%'),
                 style:
                     const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
               ),
@@ -302,7 +305,22 @@ class _SignalBars extends StatelessWidget {
       children: [
         bar('Suitability', rec.suitabilityScore, AppColors.primary),
         bar('Season', rec.seasonScore, AppColors.secondary),
-        bar('Low saturation', rec.saturationScore, AppColors.info),
+        // The crop's actual saturation, supply ÷ recorded demand: the same
+        // figure and colour as the rating chip, the picker and the hub cards.
+        // (rec.saturationScore, its inverse, still feeds the overall score.)
+        bar(
+          'Saturation',
+          rec.saturation.index?.clamp(0.0, 1.0).toDouble(),
+          switch (rec.saturation.level) {
+            SaturationLevel.high => AppColors.riskHigh,
+            SaturationLevel.moderate => AppColors.riskModerate,
+            SaturationLevel.low => AppColors.riskLow,
+            null => AppColors.notRated,
+          },
+          text: rec.saturation.index == null
+              ? null
+              : '${(rec.saturation.index! * 100).round()}%',
+        ),
         bar('Profitability', rec.profitabilityScore, AppColors.tertiary),
       ],
     );
@@ -402,11 +420,14 @@ class _HarvestSyncTab extends ConsumerWidget {
                 icon: Icons.sync,
                 child: Text(
                   congested.isEmpty
-                      ? 'No upcoming week has $threshold or more farmers '
-                          'harvesting the same crop (all barangays).'
-                      : '${congested.length} upcoming week(s) have '
-                          '$threshold or more farmers harvesting the same '
-                          'crop. Staggering your planting can protect prices.',
+                      ? 'No upcoming week is congested: none has $threshold or '
+                          'more farmers harvesting the same crop, and none '
+                          'harvests more than the demand recorded for the week '
+                          '(all barangays).'
+                      : '${congested.length} upcoming week(s) are congested: '
+                          '$threshold or more farmers harvesting the same crop, '
+                          'or more due than the demand recorded for the week. '
+                          'Staggering your planting can protect prices.',
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
               ),
@@ -517,7 +538,8 @@ class _PeakTile extends StatelessWidget {
           'Week of ${Fmt.dateShort(peak.weekStart)} • ${peak.farmerCount} '
           'farmer${peak.farmerCount == 1 ? '' : 's'} • '
           '${peak.supply.declarationCount} '
-          'planting${peak.supply.declarationCount == 1 ? '' : 's'}',
+          'planting${peak.supply.declarationCount == 1 ? '' : 's'}'
+          '${peak.weekDemandTons == null ? '' : ' • weekly demand ${Fmt.tons(peak.weekDemandTons!)}'}',
         ),
         trailing: Row(
           mainAxisSize: MainAxisSize.min,

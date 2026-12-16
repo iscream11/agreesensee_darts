@@ -517,7 +517,8 @@ final saturationWindowProvider = Provider<SaturationWindow>(
 );
 
 /// Crop id → the demand the Saturation Index divides by: what cooperatives
-/// recorded in `demand_signals` for the window, each commitment pro-rated to
+/// recorded in `demand_signals` for the window (or, where none did, what the
+/// bagsakan hubs recorded; see [DemandFigure.resolve]), each commitment pro-rated to
 /// the days it overlaps the window ([DemandFigure.fromSignals]).
 ///
 /// Only recorded demand counts. A crop nobody recorded demand for gets
@@ -526,15 +527,20 @@ final saturationWindowProvider = Provider<SaturationWindow>(
 final demandFiguresProvider =
     FutureProvider.autoDispose<Map<String, DemandFigure>>((ref) async {
   final signals = await ref.watch(allDemandSignalsProvider.future);
+  final bagsakans = await ref.watch(bagsakansProvider.future);
   final window = ref.watch(saturationWindowProvider);
   final cropIds = <String>{
     ...CropCatalog.crops.map((c) => c.id),
     ...signals.map((s) => s.cropId),
+    ...bagsakans.expand((b) => b.cropDemandTons.keys),
   };
   return {
     for (final cropId in cropIds)
-      cropId: DemandFigure.fromSignals(
-          cropId: cropId, signals: signals, window: window),
+      cropId: DemandFigure.resolve(
+          cropId: cropId,
+          signals: signals,
+          bagsakans: bagsakans,
+          window: window),
   };
 });
 
@@ -570,10 +576,11 @@ final saturationMatrixProvider =
     FutureProvider.autoDispose<SaturationMatrix>((ref) async {
   final declarations = await ref.watch(allDeclarationsProvider.future);
   final signals = await ref.watch(allDemandSignalsProvider.future);
+  final bagsakans = await ref.watch(bagsakansProvider.future);
   return SaturationEngine.monthlyMatrix(
     declarations: declarations,
-    demandFor: (cropId, month) => DemandFigure.fromSignals(
-        cropId: cropId, signals: signals, window: month),
+    demandFor: (cropId, month) => DemandFigure.resolve(
+        cropId: cropId, signals: signals, bagsakans: bagsakans, window: month),
   );
 });
 
@@ -584,20 +591,35 @@ final supplyByBarangayProvider =
   return SaturationEngine.supplyByBarangay(declarations);
 });
 
+/// Recorded demand for a crop over one week, resolved exactly as the
+/// saturation ratings resolve it ([DemandFigure.resolve]), so a harvest week
+/// is judged against the same demand records.
+final weeklyDemandProvider =
+    FutureProvider.autoDispose<WeeklyDemand>((ref) async {
+  final signals = await ref.watch(allDemandSignalsProvider.future);
+  final bagsakans = await ref.watch(bagsakansProvider.future);
+  return (cropId, week) => DemandFigure.resolve(
+      cropId: cropId, signals: signals, bagsakans: bagsakans, window: week);
+});
+
 /// Upcoming harvest peaks (crop × ISO week, from this week on) across the
 /// municipality. Weeks already over are not upcoming and cannot be
 /// staggered, so they are left out.
 final harvestPeaksProvider =
     FutureProvider.autoDispose<List<HarvestPeak>>((ref) async {
   final declarations = await ref.watch(allDeclarationsProvider.future);
-  return HarvestSyncEngine.peaks(declarations, from: DateTime.now());
+  final weeklyDemand = await ref.watch(weeklyDemandProvider.future);
+  return HarvestSyncEngine.peaks(declarations,
+      from: DateTime.now(), demandForWeek: weeklyDemand);
 });
 
 /// Staggering suggestions for congested harvest windows.
 final harvestSuggestionsProvider =
     FutureProvider.autoDispose<List<SyncSuggestion>>((ref) async {
   final declarations = await ref.watch(allDeclarationsProvider.future);
-  return HarvestSyncEngine.suggestions(declarations);
+  final weeklyDemand = await ref.watch(weeklyDemandProvider.future);
+  return HarvestSyncEngine.suggestions(declarations,
+      demandForWeek: weeklyDemand);
 });
 
 /// Ranked single-crop recommendations for the signed-in farmer's barangay.

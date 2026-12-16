@@ -110,6 +110,10 @@ enum SuitabilityBand {
 /// a crop with no recorded demand is [notRecorded] and is not rated.
 enum DemandSource {
   cooperative('cooperative', 'Declared by cooperatives'),
+
+  /// No cooperative declared demand for the crop, so the demand each bagsakan
+  /// hub recorded (per 90-day cycle) is added up and scaled to the window.
+  bagsakan('bagsakan', 'Recorded by bagsakan hubs'),
   notRecorded('not_recorded', 'No demand on record');
 
   const DemandSource(this.wire, this.label);

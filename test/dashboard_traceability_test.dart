@@ -88,10 +88,14 @@ void main() {
         .map(ProductionReport.fromMap)
         .toList();
     bagsakans = cache.readList('bagsakans').map(Bagsakan.fromMap).toList();
-    signals =
-        cache.readList('demand_signals').map(DemandSignal.fromMap).toList();
-    cooperatives =
-        cache.readList('cooperatives').map(Cooperative.fromMap).toList();
+    signals = cache
+        .readList('demand_signals')
+        .map(DemandSignal.fromMap)
+        .toList();
+    cooperatives = cache
+        .readList('cooperatives')
+        .map(Cooperative.fromMap)
+        .toList();
   });
 
   // ── Independent predicates (deliberately not the app's scopes) ────────────
@@ -110,8 +114,8 @@ void main() {
 
   Set<String> ids(Iterable<CropDeclaration> ds) => {for (final d in ds) d.id};
   Set<String> farmerIdsOf(Iterable<CropDeclaration> ds) => {
-        for (final d in ds) d.farmerId,
-      };
+    for (final d in ds) d.farmerId,
+  };
   double kg(Iterable<CropDeclaration> ds) =>
       ds.fold<double>(0, (s, d) => s + d.expectedYieldKg);
 
@@ -121,8 +125,9 @@ void main() {
     final from = day(s.periodStart).isAfter(day(start))
         ? day(s.periodStart)
         : day(start);
-    final to =
-        day(s.periodEnd).isBefore(day(end)) ? day(s.periodEnd) : day(end);
+    final to = day(s.periodEnd).isBefore(day(end))
+        ? day(s.periodEnd)
+        : day(end);
     return to.isBefore(from) ? 0 : to.difference(from).inDays + 1;
   }
 
@@ -145,20 +150,19 @@ void main() {
     DeclarationStatus status = DeclarationStatus.active,
     DateTime? harvest,
     double kg = 100,
-  }) =>
-      CropDeclaration(
-        id: id,
-        farmerId: farmerId,
-        farmId: farmId,
-        cropId: cropId,
-        variety: '',
-        areaHa: 0.05,
-        plantingDate: DateTime(2026, 1, 1),
-        expectedHarvestDate: harvest ?? DateTime(2026, 3, 15),
-        expectedYieldKg: kg,
-        barangay: 'Igpaho',
-        status: status,
-      );
+  }) => CropDeclaration(
+    id: id,
+    farmerId: farmerId,
+    farmId: farmId,
+    cropId: cropId,
+    variety: '',
+    areaHa: 0.05,
+    plantingDate: DateTime(2026, 1, 1),
+    expectedHarvestDate: harvest ?? DateTime(2026, 3, 15),
+    expectedYieldKg: kg,
+    barangay: 'Igpaho',
+    status: status,
+  );
 
   // ── Counting rules ────────────────────────────────────────────────────────
 
@@ -216,16 +220,15 @@ void main() {
         DateTime start,
         DateTime end,
         double tons,
-      ) =>
-          DemandSignal(
-            id: id,
-            cooperativeId: 'coop',
-            cropId: crop,
-            periodStart: start,
-            periodEnd: end,
-            demandTons: tons,
-            buyerType: BuyerType.institutional,
-          );
+      ) => DemandSignal(
+        id: id,
+        cooperativeId: 'coop',
+        cropId: crop,
+        periodStart: start,
+        periodEnd: end,
+        demandTons: tons,
+        buyerType: BuyerType.institutional,
+      );
       final list = [
         // 30 days, 15 of them (Jan 16–30) in the window: half counts.
         signal(
@@ -303,8 +306,7 @@ void main() {
   // ── The seeded records ────────────────────────────────────────────────────
 
   group('Figures computed from the stored records', () {
-    test(
-        'each crop\'s supply is exactly its standing plantings in the window, '
+    test('each crop\'s supply is exactly its standing plantings in the window, '
         'and its demand exactly the overlapping demand records', () {
       final w = SaturationWindow.next(SaturationEngine.defaultWindowDays);
       final results = SaturationEngine.forAllCrops(
@@ -443,8 +445,9 @@ void main() {
       var farmerSum = 0, farmSum = 0, plantingSum = 0;
       for (final row in s.byBarangay) {
         final b = row.barangay;
-        final rawFarmers =
-            farmers.where((f) => barangayKey(f.barangay) == b).toList();
+        final rawFarmers = farmers
+            .where((f) => barangayKey(f.barangay) == b)
+            .toList();
         final rawFarms = farms.where((f) => barangayKey(f.barangay) == b);
         final rawActive = declarations
             .where((d) => isStanding(d) && barangayKey(d.barangay) == b)
@@ -592,8 +595,9 @@ void main() {
 
     test('cooperative members are the accounts that name the cooperative', () {
       final coop = cooperatives.singleWhere((c) => c.id == DemoSeed.coopId);
-      final raw =
-          farmers.where((f) => f.cooperativeId == DemoSeed.coopId).toList();
+      final raw = farmers
+          .where((f) => f.cooperativeId == DemoSeed.coopId)
+          .toList();
       final scope = FarmerScope(cooperativeId: coop.id);
       expect(
         scope.select(farmers).map((f) => f.id),
@@ -641,11 +645,10 @@ void main() {
 
     /// The ids in every on-screen `ValueKey('<prefix><id>')`.
     Set<String> keyed(WidgetTester tester, String prefix) => {
-          for (final w in tester.allWidgets)
-            if (w.key case final ValueKey<String> k
-                when k.value.startsWith(prefix))
-              k.value.substring(prefix.length),
-        };
+      for (final w in tester.allWidgets)
+        if (w.key case final ValueKey<String> k when k.value.startsWith(prefix))
+          k.value.substring(prefix.length),
+    };
 
     String tileValue(WidgetTester tester, String key) {
       final texts = tester
@@ -660,8 +663,7 @@ void main() {
       return texts.first!;
     }
 
-    testWidgets(
-        'cooperative "members with standing crops" opens exactly those '
+    testWidgets('cooperative "members with standing crops" opens exactly those '
         'members and their plantings', (tester) async {
       tallView(tester);
       await cache.writeObject('session_profile_id', {'id': DemoSeed.mariaId});
@@ -758,10 +760,19 @@ void main() {
           ...CropCatalog.crops.map((c) => c.id),
           ...declarations.map((d) => d.cropId),
           ...signals.map((s) => s.cropId),
+          ...bagsakans.expand((b) => b.cropDemandTons.keys),
         };
+        // Rated: a cooperative declared demand in the window, or, failing
+        // that, a bagsakan recorded some (the rule the app resolves by).
         final rated = {
-          for (final s in signals)
-            if (overlap(s, w.start, w.end) > 0 && s.demandTons > 0) s.cropId,
+          for (final id in allCrops)
+            if (DemandFigure.resolve(
+              cropId: id,
+              signals: signals,
+              bagsakans: bagsakans,
+              window: w,
+            ).isRecorded)
+              id,
         };
 
         await tester.pumpWidget(

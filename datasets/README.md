@@ -83,9 +83,15 @@ months, so a single annual figure could not express it.
 > (`demand_signals`) takes precedence over these baselines. The UI labels which
 > layer a figure came from, so the number is never anonymous.
 
-## 5. `crop_varieties.csv` — locally-grown varieties
+## 5. `crop_varieties.csv` — variety / growing-area classification
 
-27 rows. Variety used to be free text, which made the field useless for
+18 rows. Ampalaya, String Beans and Squash are classified "Lowland" and
+"Highland"; Okra and Eggplant "Lowland" only (primarily lowland). For these five
+crops the `variety` value is the classification, and `maturity_days` is the
+crop's baseline because no separate lowland or highland figure is available.
+Tomato, Corn and Pechay still list cultivars.
+
+Variety used to be free text, which made the field useless for
 analysis — a dozen spellings of the same variety cannot be aggregated. It is now
 a bounded choice, and each variety carries its own maturity period so an
 early-maturing selection produces an earlier harvest date.

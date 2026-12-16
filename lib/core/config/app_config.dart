@@ -46,6 +46,19 @@ class AppConfig {
   static bool get isDemoMode =>
       supabaseUrl.isEmpty || supabaseAnonKey.isEmpty;
 
+  static const bool _defineQuickLogin = bool.fromEnvironment('DEMO_QUICK_LOGIN');
+  static bool _envQuickLogin = false;
+
+  /// Called once from `main()` with `DEMO_QUICK_LOGIN` from `.env`.
+  static void hydrateQuickLogin(String? value) =>
+      _envQuickLogin = value?.trim().toLowerCase() == 'true';
+
+  /// Whether the login screen offers one-tap farmer and technician sign-in:
+  /// always in offline demo mode, and against a live project only when
+  /// `DEMO_QUICK_LOGIN=true` is set (in `.env` or with `--dart-define`).
+  static bool get quickDemoLogin =>
+      isDemoMode || _defineQuickLogin || _envQuickLogin;
+
   static const String appName = 'AgriSense';
   static const String appTagline =
       'Integrated Agricultural Decision Support System';

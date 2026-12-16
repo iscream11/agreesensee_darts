@@ -80,6 +80,7 @@ class _SupplyProjectionScreenState
               data.declarations,
               _cropId,
               weeks: _weeks,
+              demandForWeek: ref.watch(weeklyDemandProvider).valueOrNull,
             );
 
             return ListView(

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/config/demo_accounts.dart';
 import '../../core/router/app_router.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/validators.dart';
@@ -40,10 +41,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!_formKey.currentState!.validate()) return;
     setState(() => _submitting = true);
     try {
-      await ref.read(authControllerProvider.notifier).signIn(
-            email: _email.text.trim(),
-            password: _password.text,
-          );
+      await ref
+          .read(authControllerProvider.notifier)
+          .signIn(email: _email.text.trim(), password: _password.text);
       // Router redirect handles navigation to the correct portal.
     } on AuthFailure catch (e) {
       _showError(e.message);
@@ -59,6 +59,14 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), backgroundColor: AppColors.danger),
     );
+  }
+
+  /// One-tap sign-in for the Quick demo buttons: fills the form and submits it.
+  Future<void> _quickSignIn(DemoAccount account) async {
+    final live = !ref.read(isDemoModeProvider);
+    _email.text = account.email(live: live);
+    _password.text = DemoAccounts.password(live: live);
+    await _submit();
   }
 
   void _fillDemo(String email) {
@@ -90,20 +98,33 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         color: AppColors.primary.withValues(alpha: 0.12),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.eco,
-                          size: 44, color: AppColors.primary),
+                      child: const Icon(
+                        Icons.eco,
+                        size: 44,
+                        color: AppColors.primary,
+                      ),
                     ).withCenter(),
                     const SizedBox(height: 16),
-                    Text(AppConfig.appName,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.headlineMedium
-                            ?.copyWith(fontWeight: FontWeight.w800)),
-                    Text('Welcome back',
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                            color: theme.colorScheme.onSurfaceVariant)),
+                    Text(
+                      AppConfig.appName,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    Text(
+                      'Welcome back',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                     const SizedBox(height: 16),
                     const _LoginSaturatedCropsTicker(),
+                    if (AppConfig.quickDemoLogin) ...[
+                      const SizedBox(height: 16),
+                      _QuickDemoCard(busy: _submitting, onPick: _quickSignIn),
+                    ],
                     const SizedBox(height: 16),
                     AppTextField(
                       label: 'Email',
@@ -128,7 +149,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       alignment: Alignment.centerRight,
                       child: TextButton(
                         onPressed: () => setState(() => _obscure = !_obscure),
-                        child: Text(_obscure ? 'Show password' : 'Hide password'),
+                        child: Text(
+                          _obscure ? 'Show password' : 'Hide password',
+                        ),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -139,15 +162,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                               height: 22,
                               width: 22,
                               child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white))
+                                strokeWidth: 2,
+                                color: Colors.white,
+                              ),
+                            )
                           : const Text('Sign In'),
                     ),
                     const SizedBox(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Text("Don't have an account?",
-                            style: theme.textTheme.bodyMedium),
+                        Text(
+                          "Don't have an account?",
+                          style: theme.textTheme.bodyMedium,
+                        ),
                         TextButton(
                           onPressed: () => context.push(Routes.register),
                           child: const Text('Register'),
@@ -161,6 +190,62 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// One-tap sign-in as the demo farmer or the demo technician.
+class _QuickDemoCard extends StatelessWidget {
+  const _QuickDemoCard({required this.onPick, required this.busy});
+
+  final Future<void> Function(DemoAccount account) onPick;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.primary.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Quick demo — tap to sign in',
+            style: theme.textTheme.titleSmall?.copyWith(
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: FilledButton.icon(
+                  key: const Key('quick-demo-farmer'),
+                  onPressed: busy ? null : () => onPick(DemoAccounts.farmer),
+                  icon: const Icon(Icons.agriculture),
+                  label: const Text('Farmer'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton.tonalIcon(
+                  key: const Key('quick-demo-technician'),
+                  onPressed: busy
+                      ? null
+                      : () => onPick(DemoAccounts.technician),
+                  icon: const Icon(Icons.assignment_ind),
+                  label: const Text('Technician'),
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -181,7 +266,8 @@ class _DemoAccountsCard extends StatelessWidget {
         color: theme.colorScheme.tertiaryContainer.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-            color: theme.colorScheme.tertiary.withValues(alpha: 0.4)),
+          color: theme.colorScheme.tertiary.withValues(alpha: 0.4),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -190,9 +276,14 @@ class _DemoAccountsCard extends StatelessWidget {
             children: [
               const Icon(Icons.science, size: 18),
               const SizedBox(width: 6),
-              Text('Demo accounts (tap to fill, any password)',
-                  style: theme.textTheme.labelLarge
-                      ?.copyWith(fontWeight: FontWeight.w700)),
+              Flexible(
+                child: Text(
+                  'Demo accounts (tap to fill, any password)',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 6),
@@ -240,14 +331,19 @@ class _DemoTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      dense: true,
-      leading: Icon(icon),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
-      subtitle: Text(email),
-      trailing: const Icon(Icons.arrow_forward, size: 16),
-      onTap: onTap,
+    // The card behind the tiles is a coloured DecoratedBox, which would hide
+    // the tap ripple; a transparent Material gives the ListTile a surface.
+    return Material(
+      type: MaterialType.transparency,
+      child: ListTile(
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        leading: Icon(icon),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(email),
+        trailing: const Icon(Icons.arrow_forward, size: 16),
+        onTap: onTap,
+      ),
     );
   }
 }
@@ -272,12 +368,12 @@ class _LoginSaturatedCropsTickerState
   bool _expanded = false;
 
   Color _colorFor(SaturationLevel? level) => switch (level) {
-        SaturationLevel.high => AppColors.riskHigh,
-        SaturationLevel.moderate => AppColors.riskModerate,
-        SaturationLevel.low => AppColors.riskLow,
-        // Not rated: no cooperative demand is on record to compare against.
-        null => Theme.of(context).colorScheme.outline,
-      };
+    SaturationLevel.high => AppColors.riskHigh,
+    SaturationLevel.moderate => AppColors.riskModerate,
+    SaturationLevel.low => AppColors.riskLow,
+    // Not rated: no cooperative demand is on record to compare against.
+    null => Theme.of(context).colorScheme.outline,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -306,8 +402,11 @@ class _LoginSaturatedCropsTickerState
         ),
         child: Row(
           children: [
-            Icon(Icons.cloud_off_outlined,
-                size: 18, color: theme.colorScheme.onSurfaceVariant),
+            Icon(
+              Icons.cloud_off_outlined,
+              size: 18,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
             const SizedBox(width: 10),
             Expanded(
               child: Text(
@@ -325,10 +424,12 @@ class _LoginSaturatedCropsTickerState
       data: (results) {
         if (results.isEmpty) return const SizedBox.shrink();
 
-        final highCount =
-            results.where((r) => r.level == SaturationLevel.high).length;
-        final moderateCount =
-            results.where((r) => r.level == SaturationLevel.moderate).length;
+        final highCount = results
+            .where((r) => r.level == SaturationLevel.high)
+            .length;
+        final moderateCount = results
+            .where((r) => r.level == SaturationLevel.moderate)
+            .length;
         final unratedCount = results.where((r) => !r.isRated).length;
         final ratedCount = results.length - unratedCount;
 
@@ -360,7 +461,10 @@ class _LoginSaturatedCropsTickerState
                 borderRadius: BorderRadius.circular(16),
                 onTap: () => setState(() => _expanded = !_expanded),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
                   child: Row(
                     children: [
                       Container(
@@ -467,9 +571,18 @@ class _LoginSaturatedCropsTickerState
                             spacing: 8,
                             runSpacing: 4,
                             children: [
-                              _LegendDot(color: AppColors.riskHigh, label: '>115% High'),
-                              _LegendDot(color: AppColors.riskModerate, label: '85-115%'),
-                              _LegendDot(color: AppColors.riskLow, label: '<85%'),
+                              _LegendDot(
+                                color: AppColors.riskHigh,
+                                label: '>115% High',
+                              ),
+                              _LegendDot(
+                                color: AppColors.riskModerate,
+                                label: '85-115%',
+                              ),
+                              _LegendDot(
+                                color: AppColors.riskLow,
+                                label: '<85%',
+                              ),
                             ],
                           ),
                         ],
@@ -484,9 +597,12 @@ class _LoginSaturatedCropsTickerState
                             children: [
                               for (final r in displayResults)
                                 Padding(
-                                  padding: const EdgeInsets.symmetric(vertical: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 4,
+                                  ),
                                   child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
                                       Row(
                                         children: [
@@ -498,14 +614,17 @@ class _LoginSaturatedCropsTickerState
                                                   child: Text(
                                                     r.cropName,
                                                     maxLines: 1,
-                                                    overflow: TextOverflow.ellipsis,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
                                                     style: const TextStyle(
                                                       fontSize: 12,
-                                                      fontWeight: FontWeight.w600,
+                                                      fontWeight:
+                                                          FontWeight.w600,
                                                     ),
                                                   ),
                                                 ),
-                                                if (r.level == SaturationLevel.high) ...[
+                                                if (r.level ==
+                                                    SaturationLevel.high) ...[
                                                   const SizedBox(width: 4),
                                                   const Icon(
                                                     Icons.warning_amber_rounded,
@@ -534,7 +653,9 @@ class _LoginSaturatedCropsTickerState
                                                 : '(${r.expectedSupplyTons.toStringAsFixed(1)}t / no demand on record)',
                                             style: TextStyle(
                                               fontSize: 10,
-                                              color: theme.colorScheme.onSurfaceVariant,
+                                              color: theme
+                                                  .colorScheme
+                                                  .onSurfaceVariant,
                                             ),
                                           ),
                                         ],
@@ -546,8 +667,11 @@ class _LoginSaturatedCropsTickerState
                                           Container(
                                             height: 7,
                                             decoration: BoxDecoration(
-                                              color: theme.colorScheme.surfaceContainerHighest,
-                                              borderRadius: BorderRadius.circular(4),
+                                              color: theme
+                                                  .colorScheme
+                                                  .surfaceContainerHighest,
+                                              borderRadius:
+                                                  BorderRadius.circular(4),
                                             ),
                                           ),
                                           FractionallySizedBox(
@@ -555,13 +679,16 @@ class _LoginSaturatedCropsTickerState
                                             // to draw: the bar stays empty.
                                             widthFactor: r.index == null
                                                 ? 0.0
-                                                : (r.index! / 2.0)
-                                                    .clamp(0.02, 1.0),
+                                                : (r.index! / 2.0).clamp(
+                                                    0.02,
+                                                    1.0,
+                                                  ),
                                             child: Container(
                                               height: 7,
                                               decoration: BoxDecoration(
                                                 color: _colorFor(r.level),
-                                                borderRadius: BorderRadius.circular(4),
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
                                               ),
                                             ),
                                           ),
@@ -584,7 +711,9 @@ class _LoginSaturatedCropsTickerState
                         ),
                         child: Text(
                           'Saturation = expected harvest from standing crop declarations ÷ demand recorded by cooperatives, over the next 90 days. Over 115% indicates oversupply risk. "Not rated" means no demand is on record for that crop, so no ratio is shown.',
-                          style: theme.textTheme.bodySmall?.copyWith(fontSize: 10),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: 10,
+                          ),
                         ),
                       ),
                     ],

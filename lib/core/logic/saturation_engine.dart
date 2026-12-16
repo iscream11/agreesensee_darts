@@ -103,9 +103,11 @@ class DemandShare {
 /// from.
 ///
 /// Demand is only ever **recorded demand**: what cooperatives declared in the
-/// `demand_signals` table for the period. When nobody has recorded demand for
-/// a crop, the figure is [DemandFigure.none] and the crop is *not rated* — no
-/// baseline, catalog constant or estimate is put in its place.
+/// `demand_signals` table for the period or, where no cooperative declared any
+/// for a crop, what the bagsakan hubs themselves recorded. When nobody has
+/// recorded demand for a crop, the figure is [DemandFigure.none] and the crop
+/// is *not rated*: no baseline, catalog constant or estimate is put in its
+/// place.
 class DemandFigure {
   const DemandFigure({
     required this.tons,
@@ -143,6 +145,46 @@ class DemandFigure {
     );
   }
 
+  /// The demand the bagsakan hubs recorded for [cropId]: each hub's figure is
+  /// per 90-day cycle, so the sum is scaled to the [window]'s days. Null when
+  /// no hub recorded any, so the crop stays not rated.
+  static DemandFigure? fromBagsakans({
+    required String cropId,
+    required Iterable<Bagsakan> bagsakans,
+    required SaturationWindow window,
+  }) {
+    final hubs = [
+      for (final b in bagsakans)
+        if (b.hasRecordedDemandFor(cropId)) b,
+    ];
+    if (hubs.isEmpty) return null;
+    final per90Days =
+        hubs.fold<double>(0, (s, b) => s + b.demandForCropTons(cropId));
+    return DemandFigure(
+      tons: per90Days * window.days / 90.0,
+      source: DemandSource.bagsakan,
+      contributorCount: hubs.length,
+    );
+  }
+
+  /// The demand a crop is rated against: cooperative declarations when there
+  /// are any in the [window], otherwise the bagsakan hubs' recorded demand,
+  /// otherwise none. Every screen goes through here, so a crop's municipal
+  /// figure and its hubs' figures are built from the same records.
+  factory DemandFigure.resolve({
+    required String cropId,
+    required Iterable<DemandSignal> signals,
+    required Iterable<Bagsakan> bagsakans,
+    required SaturationWindow window,
+  }) {
+    final declared =
+        DemandFigure.fromSignals(cropId: cropId, signals: signals, window: window);
+    if (declared.isRecorded) return declared;
+    return DemandFigure.fromBagsakans(
+            cropId: cropId, bagsakans: bagsakans, window: window) ??
+        none;
+  }
+
   /// Total recorded demand over the window, in tons (0 when not recorded).
   final double tons;
   final DemandSource source;
@@ -157,11 +199,13 @@ class DemandFigure {
   static const DemandFigure none =
       DemandFigure(tons: 0, source: DemandSource.notRecorded);
 
-  bool get isRecorded => source == DemandSource.cooperative;
+  bool get isRecorded => source != DemandSource.notRecorded;
 
   String get provenance => switch (source) {
         DemandSource.cooperative => 'declared by $contributorCount '
             'cooperative${contributorCount == 1 ? '' : 's'}',
+        DemandSource.bagsakan => 'recorded by $contributorCount '
+            'bagsakan${contributorCount == 1 ? '' : 's'}',
         DemandSource.notRecorded => 'no demand on record',
       };
 }

@@ -427,7 +427,8 @@ class _CongestionCard extends ConsumerWidget {
     return SectionCard(
       title: 'Harvest congestion',
       subtitle: 'Weeks where ${AppConstants.harvestCongestionThreshold} or '
-          'more farmers harvest the same crop (all barangays)',
+          'more farmers harvest the same crop, or more is due than the '
+          'week\'s recorded demand (all barangays)',
       icon: Icons.sync_problem,
       child: AsyncValueView(
         value: suggestions,
@@ -444,9 +445,10 @@ class _CongestionCard extends ConsumerWidget {
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
-                    'No upcoming week has '
+                    'No upcoming week is congested: none has '
                     '${AppConstants.harvestCongestionThreshold} or more farmers '
-                    'harvesting the same crop.',
+                    'harvesting the same crop, and none harvests more than '
+                    'its recorded weekly demand.',
                     style: theme.textTheme.bodyMedium,
                   ),
                 ),

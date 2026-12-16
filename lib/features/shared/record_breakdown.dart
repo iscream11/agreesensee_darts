@@ -805,8 +805,10 @@ class _SaturationHeader extends StatelessWidget {
                     ? Fmt.weightTons(r.demandTons)
                     : 'Not recorded',
                 color: AppColors.info,
-                caption: '${r.demand.shares.length} demand '
-                    'record${r.demand.shares.length == 1 ? '' : 's'}',
+                caption: r.demand.source == DemandSource.bagsakan
+                    ? r.demand.provenance
+                    : '${r.demand.shares.length} demand '
+                        'record${r.demand.shares.length == 1 ? '' : 's'}',
               ),
               MetricTile(
                 label: 'Supply ÷ demand',
@@ -875,7 +877,20 @@ class _DemandRecordsCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 8),
-          if (shares.isEmpty)
+          if (shares.isEmpty && result.demand.source == DemandSource.bagsakan)
+            Text(
+              'No cooperative declared demand for ${result.cropName} in this '
+              'period, so the demand each bagsakan recorded is counted: '
+              '${Fmt.weightTons(result.demandTons)} from '
+              '${result.demand.contributorCount} '
+              'bagsakan${result.demand.contributorCount == 1 ? '' : 's'} '
+              '(each hub records per 90 days, scaled to the ${w.days}-day '
+              'window).',
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            )
+          else if (shares.isEmpty)
             Text(
               'No demand is on record for ${result.cropName} in this period.',
               style: theme.textTheme.bodySmall?.copyWith(

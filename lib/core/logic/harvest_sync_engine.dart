@@ -1,8 +1,16 @@
 import '../../models/crop_declaration.dart';
+import '../../models/enums.dart' show SaturationLevel;
 import '../constants/app_constants.dart';
 import '../utils/formatters.dart';
 import 'record_scope.dart';
-import 'saturation_engine.dart' show SaturationWindow;
+import 'saturation_engine.dart'
+    show DemandFigure, SaturationEngine, SaturationWindow;
+
+/// The recorded demand for a crop over one harvest week. Every screen builds
+/// it the same way ([DemandFigure.resolve]), so a week is judged against the
+/// same demand records the saturation ratings use.
+typedef WeeklyDemand = DemandFigure Function(
+    String cropId, SaturationWindow week);
 
 /// The standing plantings of one crop expected to harvest in one ISO week
 /// (Monday–Sunday), and their totals.
@@ -16,6 +24,7 @@ class HarvestPeak {
     required DateTime weekStart,
     required List<CropDeclaration> declarations,
     this.threshold = AppConstants.harvestCongestionThreshold,
+    this.weekDemand,
   })  : weekStart = DateTime(weekStart.year, weekStart.month, weekStart.day),
         supply = DeclarationTally(declarations);
 
@@ -25,6 +34,10 @@ class HarvestPeak {
 
   /// Farmers in one week at or above which the week is congested.
   final int threshold;
+
+  /// The demand recorded for [cropId] over this week, when known. Null leaves
+  /// the farmer count as the only test.
+  final DemandFigure? weekDemand;
 
   /// Monday to Sunday of this week.
   SaturationWindow get week => SaturationWindow.week(weekStart);
@@ -40,9 +53,41 @@ class HarvestPeak {
 
   double get volumeTons => supply.expectedYieldTons;
 
-  /// True when the number of farmers harvesting this crop this week meets or
-  /// exceeds the congestion threshold (risk of simultaneous market dumping).
-  bool get isCongested => farmerCount >= threshold;
+  /// Recorded demand for the week in tons, or null when none is on record.
+  double? get weekDemandTons {
+    final d = weekDemand;
+    return d != null && d.isRecorded && d.tons > 0 ? d.tons : null;
+  }
+
+  /// This week's expected harvest divided by the week's recorded demand.
+  double? get demandIndex {
+    final demand = weekDemandTons;
+    return demand == null ? null : volumeTons / demand;
+  }
+
+  /// True when more is due to harvest this week than the recorded demand for
+  /// the week, by the same bands as the saturation ratings.
+  bool get exceedsRecordedDemand {
+    final i = demandIndex;
+    return i != null &&
+        SaturationEngine.levelForIndex(i) == SaturationLevel.high;
+  }
+
+  /// True when the farmers harvesting this crop this week meet the congestion
+  /// threshold, or the week's harvest is more than its recorded demand
+  /// (risk of simultaneous market dumping).
+  bool get isCongested => farmerCount >= threshold || exceedsRecordedDemand;
+
+  /// Why the week is congested, in words; empty when it is not.
+  String get congestionReason {
+    final reasons = <String>[
+      if (farmerCount >= threshold) '$farmerCount farmers harvest it together',
+      if (exceedsRecordedDemand)
+        '${Fmt.tons(volumeTons)} is due against ${Fmt.tons(weekDemandTons!)} '
+            'of recorded demand for the week',
+    ];
+    return reasons.join('; ');
+  }
 
   /// Whether the week ended before [day].
   bool endedBefore(DateTime day) =>
@@ -93,6 +138,7 @@ class HarvestSyncEngine {
     List<CropDeclaration> declarations, {
     int threshold = AppConstants.harvestCongestionThreshold,
     DateTime? from,
+    WeeklyDemand? demandForWeek,
   }) {
     const standing = DeclarationScope.standing();
     final buckets = <(String, DateTime), List<CropDeclaration>>{};
@@ -110,6 +156,7 @@ class HarvestSyncEngine {
           weekStart: ws,
           declarations: group..sort(DeclarationScope.compareByHarvest),
           threshold: threshold,
+          weekDemand: demandForWeek?.call(cropId, SaturationWindow.week(ws)),
         ),
     ];
     if (from != null) result.removeWhere((p) => p.endedBefore(from));
@@ -127,9 +174,12 @@ class HarvestSyncEngine {
     List<CropDeclaration> declarations, {
     int threshold = AppConstants.harvestCongestionThreshold,
     DateTime? from,
+    WeeklyDemand? demandForWeek,
   }) {
     final congested = peaks(declarations,
-            threshold: threshold, from: from ?? DateTime.now())
+            threshold: threshold,
+            from: from ?? DateTime.now(),
+            demandForWeek: demandForWeek)
         .where((p) => p.isCongested);
     return congested.map((peak) {
       final crop = CropCatalog.byIdOrFirst(peak.cropId);
@@ -141,8 +191,8 @@ class HarvestSyncEngine {
         suggestedShiftDays: shift,
         alternativeCropIds: crop.companions,
         message:
-            '${peak.farmerCount} farmers are set to harvest ${peak.cropName} '
-            'during ${peak.weekLabel} (${Fmt.tons(peak.volumeTons)}). '
+            '${peak.cropName} harvests in ${peak.weekLabel}: '
+            '${peak.congestionReason}. '
             'Stagger planting by ~$shift days, intercrop, or shift to '
             '${crop.companions.map(CropCatalog.nameFor).join(' / ')} to avoid '
             'simultaneous market dumping.',
@@ -156,8 +206,11 @@ class HarvestSyncEngine {
     List<CropDeclaration> declarations,
     String cropId, {
     int weeks = 12,
+    WeeklyDemand? demandForWeek,
   }) {
-    final all = peaks(declarations).where((p) => p.cropId == cropId).toList();
+    final all = peaks(declarations, demandForWeek: demandForWeek)
+        .where((p) => p.cropId == cropId)
+        .toList();
     final today = weekStart(DateTime.now());
     final series = <HarvestPeak>[];
     for (var i = 0; i < weeks; i++) {
@@ -165,7 +218,12 @@ class HarvestSyncEngine {
       final match = all.where((p) => _sameWeek(p.weekStart, ws)).toList();
       series.add(match.isNotEmpty
           ? match.first
-          : HarvestPeak(cropId: cropId, weekStart: ws, declarations: const []));
+          : HarvestPeak(
+              cropId: cropId,
+              weekStart: ws,
+              declarations: const [],
+              weekDemand: demandForWeek?.call(cropId, SaturationWindow.week(ws)),
+            ));
     }
     return series;
   }

@@ -27,6 +27,7 @@ Future<void> main() async {
     await dotenv.load(fileName: '.env');
     envUrl = dotenv.maybeGet('SUPABASE_URL') ?? '';
     envKey = dotenv.maybeGet('SUPABASE_ANON_KEY') ?? '';
+    AppConfig.hydrateQuickLogin(dotenv.maybeGet('DEMO_QUICK_LOGIN'));
   } on Object {
     // No .env bundled; fall back to --dart-define / demo mode.
   }
