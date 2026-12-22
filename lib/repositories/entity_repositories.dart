@@ -1,5 +1,10 @@
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import '../core/cache/local_cache.dart';
+import '../core/logic/available_yield.dart';
+import '../core/utils/parsing.dart';
 import '../models/bagsakan.dart';
+import '../models/bagsakan_sale.dart';
 import '../models/barangay_assignment.dart';
 import '../models/calamity_report.dart';
 import '../models/cooperative.dart';
@@ -329,5 +334,93 @@ class BagsakanRepository extends SyncedRepository<Bagsakan> {
       if (b.id == id) return b;
     }
     return null;
+  }
+}
+
+/// Sales of harvested produce at bagsakans (`bagsakan_sales` table).
+///
+/// The table is read-only to the app. In live mode a sale goes in only through
+/// the `record_bagsakan_sales` database function (migration 010), which checks
+/// the stock, deducts and records in one transaction. In offline demo mode the
+/// device store is the system of record and [AvailableYield] does the same
+/// check before [storeLocally] writes the rows.
+class BagsakanSaleRepository extends SyncedRepository<BagsakanSale> {
+  BagsakanSaleRepository({required super.client, required LocalCache cache})
+      : super(
+          table: 'bagsakan_sales',
+          store: CollectionStore<BagsakanSale>(
+            cache: cache,
+            key: 'bagsakan_sales',
+            toMap: (s) => s.toMap(),
+            fromMap: BagsakanSale.fromMap,
+            idOf: (s) => s.id,
+          ),
+        );
+
+  static const _rpc = 'record_bagsakan_sales';
+
+  Future<List<BagsakanSale>> forFarmer(String farmerId) =>
+      fetchAll(column: 'farmer_id', equals: farmerId, orderBy: 'sold_on');
+
+  Future<List<BagsakanSale>> forBagsakan(String bagsakanId) =>
+      fetchAll(column: 'bagsakan_id', equals: bagsakanId, orderBy: 'sold_on');
+
+  /// Records a sale on the server. [quantities] maps crop id to kilograms.
+  ///
+  /// Throws [SaleRejected] when the database refuses the quantities (it
+  /// re-checks them against the stock at that moment) or does not have
+  /// migration 010 yet, and [ServerUnconfirmedException] when the server could
+  /// not be reached. Nothing is written locally unless the server confirmed it:
+  /// a sale that only exists on one phone would let the same kilograms be sold
+  /// again at the next bagsakan.
+  Future<List<BagsakanSale>> recordLive({
+    required String saleGroupId,
+    required String farmerId,
+    required String bagsakanId,
+    required DateTime soldOn,
+    required Map<String, double> quantities,
+    String? recordedBy,
+  }) async {
+    final List<dynamic> data;
+    try {
+      final result = await client!.rpc(_rpc, params: {
+        'p_farmer_id': farmerId,
+        'p_bagsakan_id': bagsakanId,
+        'p_sold_on': dateOnlyToWire(soldOn),
+        'p_items': [
+          for (final e in quantities.entries)
+            {'crop_id': e.key, 'quantity_kg': e.value},
+        ],
+        'p_recorded_by': recordedBy,
+        'p_sale_group_id': saleGroupId,
+      });
+      data = result is List ? result : (result == null ? const [] : [result]);
+    } on PostgrestException catch (e) {
+      // P0001: the function's own refusal, already worded for the farmer.
+      if (e.code == 'P0001') throw SaleRejected(e.message);
+      // The function or table is not on the server: migration 010 is pending.
+      if (e.code == 'PGRST202' || e.code == '42883' || e.code == '42P01' ||
+          e.code == 'PGRST205') {
+        throw const SaleRejected(
+            'The database is missing the bagsakan sales update. Apply '
+            'supabase/migrations/010_bagsakan_sales.sql, then try again.');
+      }
+      throw RepositoryWriteException(table: table, cause: e);
+    } on Object catch (e) {
+      throw ServerUnconfirmedException(e);
+    }
+    final rows = data
+        .map((e) => BagsakanSale.fromMap(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    await storeLocally(rows);
+    return rows;
+  }
+
+  /// Adds [rows] to the device store, replacing any with the same id.
+  Future<void> storeLocally(List<BagsakanSale> rows) async {
+    final ids = {for (final r in rows) r.id};
+    final kept = store.all().where((s) => !ids.contains(s.id)).toList()
+      ..addAll(rows);
+    await store.replaceAll(kept);
   }
 }

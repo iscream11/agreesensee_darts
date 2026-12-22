@@ -171,3 +171,10 @@ final bagsakanRepositoryProvider = Provider<BagsakanRepository>(
     cache: ref.watch(localCacheProvider),
   ),
 );
+
+final bagsakanSaleRepositoryProvider = Provider<BagsakanSaleRepository>(
+  (ref) => BagsakanSaleRepository(
+    client: ref.watch(supabaseClientProvider),
+    cache: ref.watch(localCacheProvider),
+  ),
+);

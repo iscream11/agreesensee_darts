@@ -18,6 +18,7 @@ import '../../models/enums.dart';
 import '../../providers/app_actions.dart';
 import '../../providers/auth_controller.dart';
 import '../../providers/data_providers.dart';
+import '../shared/bagsakan_sale_sheet.dart';
 import '../shared/bagsakan_supply_widgets.dart';
 import 'tech_farmer_workspace_screen.dart';
 
@@ -434,22 +435,32 @@ class _BagsakanSummaryCard extends StatelessWidget {
                       ),
                     ),
             ),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              key: ValueKey('bagsakan-records-${b.id}'),
-              onPressed: () => openBagsakanSupply(
-                context,
-                bagsakanId: b.id,
-                cropId: cropFilter,
-                onOpenFarmer: openFarmerWorkspace,
+          Wrap(
+            spacing: 4,
+            children: [
+              TextButton.icon(
+                key: ValueKey('bagsakan-records-${b.id}'),
+                onPressed: () => openBagsakanSupply(
+                  context,
+                  bagsakanId: b.id,
+                  cropId: cropFilter,
+                  onOpenFarmer: openFarmerWorkspace,
+                ),
+                icon: const Icon(Icons.groups_outlined, size: 18),
+                label: Text(
+                  'View ${summary.farmerCount} farmer'
+                  '${summary.farmerCount == 1 ? '' : 's'} & records',
+                ),
               ),
-              icon: const Icon(Icons.groups_outlined, size: 18),
-              label: Text(
-                'View ${summary.farmerCount} farmer'
-                '${summary.farmerCount == 1 ? '' : 's'} & records',
+              // This bagsakan's own sale form: deducts from the farmer's
+              // available yield, which every bagsakan shares.
+              TextButton.icon(
+                key: ValueKey('bagsakan-record-sale-${b.id}'),
+                onPressed: () => showBagsakanSaleSheet(context, bagsakan: b),
+                icon: const Icon(Icons.point_of_sale_outlined, size: 18),
+                label: const Text('Record farmer sale'),
               ),
-            ),
+            ],
           ),
           if (b.notes != null && b.notes!.isNotEmpty) ...[
             const Divider(height: 18),

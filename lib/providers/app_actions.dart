@@ -1,11 +1,13 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/constants/app_constants.dart';
+import '../core/logic/available_yield.dart';
 import '../core/logic/calamity_review.dart';
 import '../core/logic/crop_calendar_engine.dart';
 import '../core/media/photo_service.dart';
 import '../core/utils/id_gen.dart';
 import '../models/bagsakan.dart';
+import '../models/bagsakan_sale.dart';
 import '../models/calamity_report.dart';
 import '../models/cooperative.dart';
 import '../models/crop_declaration.dart';
@@ -509,6 +511,69 @@ class AppActions {
     ref.invalidate(productionForDeclarationProvider(report.declarationId));
     ref.invalidate(expectedBagsakanInfoForFarmerProvider(report.farmerId));
     ref.invalidate(bagsakanSaturationProvider);
+  }
+
+  // ── Bagsakan sales (deducted from the farmer's available yield) ──────────
+
+  /// Records what [farmerId] sold at [bagsakanId] and deducts it from their
+  /// available yield, all or nothing. [quantities] maps crop id to kilograms.
+  ///
+  /// Live, the database function checks the stock at that moment and writes
+  /// every row in one transaction; [saleGroupId] makes a retried submission
+  /// return the first one instead of selling twice. In offline demo mode the
+  /// same check runs here against the device store. Throws [SaleRejected] for
+  /// a quantity the stock does not allow.
+  Future<List<BagsakanSale>> recordBagsakanSales({
+    required String saleGroupId,
+    required String farmerId,
+    required String bagsakanId,
+    required DateTime soldOn,
+    required Map<String, double> quantities,
+  }) async {
+    final repo = ref.read(bagsakanSaleRepositoryProvider);
+    final current = ref.read(currentProfileProvider);
+    final recordedBy =
+        current != null && current.id != farmerId ? current.id : null;
+
+    final List<BagsakanSale> rows;
+    if (repo.isDemo) {
+      final existing = await repo.forFarmer(farmerId);
+      final already =
+          existing.where((s) => s.saleGroupId == saleGroupId).toList();
+      if (already.isNotEmpty) {
+        rows = already;
+      } else {
+        final stock = AvailableYield.from(
+          farmerId: farmerId,
+          reports: await ref.read(productionRepositoryProvider).forFarmer(farmerId),
+          declarations:
+              await ref.read(declarationRepositoryProvider).forFarmer(farmerId),
+          sales: existing,
+        );
+        rows = stock.allocate(
+          saleGroupId: saleGroupId,
+          bagsakanId: bagsakanId,
+          soldOn: soldOn,
+          quantities: quantities,
+          recordedBy: recordedBy,
+          newId: IdGen.uuid,
+        );
+        await repo.storeLocally(rows);
+      }
+    } else {
+      rows = await repo.recordLive(
+        saleGroupId: saleGroupId,
+        farmerId: farmerId,
+        bagsakanId: bagsakanId,
+        soldOn: soldOn,
+        quantities: quantities,
+        recordedBy: recordedBy,
+      );
+    }
+    ref.invalidate(bagsakanSalesForFarmerProvider(farmerId));
+    ref.invalidate(bagsakanSalesAtProvider(bagsakanId));
+    ref.invalidate(availableYieldProvider(farmerId));
+    return rows;
   }
 
   // ── Bagsakans (Technician / MAO only) ────────────────────────────────────

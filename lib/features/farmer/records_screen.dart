@@ -16,6 +16,7 @@ import '../shared/calamity_review_screen.dart' show ReviewOutcome;
 import 'calamity_form_screen.dart';
 import 'crop_calendar_screen.dart';
 import 'logbook_form_screen.dart';
+import 'sales_tab.dart';
 
 /// Farm activity hub.
 ///
@@ -29,7 +30,7 @@ class RecordsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return DefaultTabController(
-      length: 3,
+      length: 4,
       child: Scaffold(
         appBar: AppBar(
           title: const Text('Farm Activity'),
@@ -37,6 +38,7 @@ class RecordsScreen extends ConsumerWidget {
             Tab(text: 'Calendar'),
             Tab(text: 'Logbook'),
             Tab(text: 'Incidents'),
+            Tab(text: 'Sales'),
           ]),
         ),
         body: const TabBarView(
@@ -44,6 +46,7 @@ class RecordsScreen extends ConsumerWidget {
             CropCalendarScreen(embedded: true),
             _LogbookTab(),
             _CalamityTab(),
+            BagsakanSalesTab(),
           ],
         ),
       ),

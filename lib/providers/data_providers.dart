@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/constants/app_constants.dart';
+import '../core/logic/available_yield.dart';
 import '../core/logic/calamity_review.dart';
 import '../core/logic/crop_calendar_engine.dart';
 import '../core/logic/harvest_sync_engine.dart';
@@ -10,6 +11,7 @@ import '../core/logic/registry_audit.dart';
 import '../core/logic/saturation_engine.dart';
 import '../core/logic/suitability_engine.dart';
 import '../models/bagsakan.dart';
+import '../models/bagsakan_sale.dart';
 import '../models/barangay_assignment.dart';
 import '../models/calamity_report.dart';
 import '../models/cooperative.dart';
@@ -323,6 +325,36 @@ final declarationsForFarmerProvider = FutureProvider.autoDispose
 final productionForFarmerProvider = FutureProvider.autoDispose
     .family<List<ProductionReport>, String>((ref, farmerId) async {
   return ref.watch(productionRepositoryProvider).forFarmer(farmerId);
+});
+
+/// Everything a farmer has sold at bagsakans, every bagsakan included.
+final bagsakanSalesForFarmerProvider = FutureProvider.autoDispose
+    .family<List<BagsakanSale>, String>((ref, farmerId) async {
+  return ref.watch(bagsakanSaleRepositoryProvider).forFarmer(farmerId);
+});
+
+/// Sales recorded at one bagsakan, newest first.
+final bagsakanSalesAtProvider = FutureProvider.autoDispose
+    .family<List<BagsakanSale>, String>((ref, bagsakanId) async {
+  return ref.watch(bagsakanSaleRepositoryProvider).forBagsakan(bagsakanId);
+});
+
+/// What a farmer still has to sell per crop: harvested yield − loss − sold.
+///
+/// Every bagsakan's sale form reads this one figure, so kilograms sold at one
+/// bagsakan are already gone when the next bagsakan's form opens.
+final availableYieldProvider = FutureProvider.autoDispose
+    .family<AvailableYield, String>((ref, farmerId) async {
+  final reports = await ref.watch(productionForFarmerProvider(farmerId).future);
+  final declarations =
+      await ref.watch(declarationsForFarmerProvider(farmerId).future);
+  final sales = await ref.watch(bagsakanSalesForFarmerProvider(farmerId).future);
+  return AvailableYield.from(
+    farmerId: farmerId,
+    reports: reports,
+    declarations: declarations,
+    sales: sales,
+  );
 });
 
 /// Resolves the expected Bagsakan ID for a farmer's next cropping period based
