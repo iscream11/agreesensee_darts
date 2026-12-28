@@ -216,6 +216,18 @@ class CropDeclaration extends Equatable {
 
   bool get raisedFromSeedlings => seedlingSowingDate != null;
 
+  /// Still marked growing although its expected harvest date has passed: the
+  /// harvest was never recorded, or the crop never made it. Until the farmer
+  /// says which, the planting is neither upcoming supply nor a finished one.
+  bool isHarvestOverdue([DateTime? now]) {
+    if (status != DeclarationStatus.active) return false;
+    final n = now ?? DateTime.now();
+    final today = DateTime(n.year, n.month, n.day);
+    final due = DateTime(expectedHarvestDate.year, expectedHarvestDate.month,
+        expectedHarvestDate.day);
+    return due.isBefore(today);
+  }
+
   @override
   List<Object?> get props => [
         id,

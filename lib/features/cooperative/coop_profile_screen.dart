@@ -293,16 +293,23 @@ class _MemberSupply extends StatelessWidget {
                           Expanded(
                             child: Text(
                               CropCatalog.nameFor(r.cropId),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
-                          Text(
-                            '${r.tally.farmerCount} '
-                            'farmer${r.tally.farmerCount == 1 ? '' : 's'} • '
-                            '${r.tally.declarationCount} decl.',
-                            style: Theme.of(context).textTheme.bodySmall,
+                          // Wraps on a narrow phone instead of overflowing.
+                          Flexible(
+                            flex: 2,
+                            child: Text(
+                              '${r.tally.farmerCount} '
+                              'farmer${r.tally.farmerCount == 1 ? '' : 's'} • '
+                              '${r.tally.declarationCount} decl.',
+                              textAlign: TextAlign.right,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
                           ),
                           const SizedBox(width: 12),
                           Text(

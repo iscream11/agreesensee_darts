@@ -70,4 +70,19 @@ class CalamityReview {
         VerificationStatus.declined =>
           'The report was not accepted. See the note below.',
       };
+
+  /// What a status means to the staff reviewing it — the farmer's wording
+  /// ("your report") would misread on a technician's or the MAO's screen.
+  static String explainForStaff(VerificationStatus s) => switch (s) {
+        VerificationStatus.submitted =>
+          'New report. It is waiting for a technician to review it.',
+        VerificationStatus.underReview =>
+          'A technician is reviewing this report.',
+        VerificationStatus.verified =>
+          'The damage was confirmed. It is waiting for MAO endorsement.',
+        VerificationStatus.endorsed =>
+          'The MAO endorsed this report for subsidy allocation.',
+        VerificationStatus.declined =>
+          'The report was not accepted. See the note below.',
+      };
 }

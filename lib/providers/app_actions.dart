@@ -108,6 +108,32 @@ class AppActions {
     return (declaration: saved, calendarError: calendarError);
   }
 
+  /// Ends a planting as [status] (harvested or cancelled) and skips the crop
+  /// calendar work still pending on it, so a finished crop stops asking for
+  /// land preparation it will never get. Skipped, not deleted: each one can be
+  /// restored from the calendar, and work already done keeps its logbook entry.
+  Future<void> closePlanting(
+    CropDeclaration declaration,
+    DeclarationStatus status, {
+    String? bagsakanId,
+  }) async {
+    assert(status != DeclarationStatus.active);
+    await saveDeclaration(
+      declaration.copyWith(
+        status: status,
+        bagsakanId: bagsakanId ?? declaration.bagsakanId,
+      ),
+      regenerateCalendar: false,
+    );
+    final repo = ref.read(plannedActivityRepositoryProvider);
+    final pending = (await repo.forDeclaration(declaration.id))
+        .where((a) => a.isPending)
+        .map((a) => a.copyWith(status: PlannedActivityStatus.skipped))
+        .toList();
+    if (pending.isNotEmpty) await repo.saveAll(pending);
+    _refreshCalendar(declaration.id);
+  }
+
   Future<void> deleteDeclaration(String id) async {
     await ref.read(plannedActivityRepositoryProvider).removeForDeclaration(id);
     await ref.read(declarationRepositoryProvider).remove(id);

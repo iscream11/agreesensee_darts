@@ -448,21 +448,47 @@ final plannedForDeclarationProvider = FutureProvider.autoDispose
 });
 
 /// Operations due today or already overdue — the farmer's "do this now" list.
+///
+/// Only plantings still on schedule: a finished one asks for nothing, and one
+/// past its harvest date is shown as an overdue harvest instead — its months
+/// of unticked land preparation would bury the work that is actually due.
 final dueActivitiesProvider =
     FutureProvider.autoDispose<List<PlannedActivity>>((ref) async {
-  final all = await ref.watch(plannedActivitiesProvider.future);
-  return CropCalendarEngine.dueBy(all, DateTime.now());
+  final (all, onSchedule) = await (
+    ref.watch(plannedActivitiesProvider.future),
+    ref.watch(_onScheduleDeclarationIdsProvider.future),
+  ).wait;
+  return CropCalendarEngine.dueBy(
+    all.where((a) => onSchedule.contains(a.declarationId)).toList(),
+    DateTime.now(),
+  );
+});
+
+/// Ids of the farmer's plantings that are growing and not past their harvest.
+final _onScheduleDeclarationIdsProvider =
+    FutureProvider.autoDispose<Set<String>>((ref) async {
+  final declarations = await ref.watch(declarationsProvider.future);
+  final now = DateTime.now();
+  return {
+    for (final d in declarations)
+      if (d.status == DeclarationStatus.active && !d.isHarvestOverdue(now))
+        d.id,
+  };
 });
 
 /// Operations scheduled in the next [7] days, excluding those already due.
 final upcomingActivitiesProvider =
     FutureProvider.autoDispose<List<PlannedActivity>>((ref) async {
-  final all = await ref.watch(plannedActivitiesProvider.future);
+  final (all, onSchedule) = await (
+    ref.watch(plannedActivitiesProvider.future),
+    ref.watch(_onScheduleDeclarationIdsProvider.future),
+  ).wait;
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   final horizon = today.add(const Duration(days: 7));
   return all
       .where((a) =>
+          onSchedule.contains(a.declarationId) &&
           a.isPending &&
           a.scheduledOn.isAfter(today) &&
           !a.scheduledOn.isAfter(horizon))

@@ -486,16 +486,24 @@ class _MunicipalRow extends StatelessWidget {
                 Expanded(
                   child: Text(
                     r.cropName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
-                Text(
-                  r.isRated
-                      ? '${Fmt.weightTons(r.expectedSupplyTons)} / '
-                          '${Fmt.weightTons(r.demandTons)}'
-                      : '${Fmt.weightTons(r.expectedSupplyTons)} / '
-                          'demand not recorded',
-                  style: theme.textTheme.labelMedium,
+                // Shrinks onto a second line rather than pushing the row past
+                // the edge of a narrow (320dp) phone.
+                Flexible(
+                  flex: 2,
+                  child: Text(
+                    r.isRated
+                        ? '${Fmt.weightTons(r.expectedSupplyTons)} / '
+                            '${Fmt.weightTons(r.demandTons)}'
+                        : '${Fmt.weightTons(r.expectedSupplyTons)} / '
+                            'demand not recorded',
+                    textAlign: TextAlign.right,
+                    style: theme.textTheme.labelMedium,
+                  ),
                 ),
                 const SizedBox(width: 8),
                 SizedBox(

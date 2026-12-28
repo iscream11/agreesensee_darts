@@ -402,7 +402,9 @@ class CalamityDetailScreen extends ConsumerWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  CalamityReview.explain(report.status),
+                  me != null && CalamityReview.canReview(me.role)
+                      ? CalamityReview.explainForStaff(report.status)
+                      : CalamityReview.explain(report.status),
                   style: theme.textTheme.bodySmall,
                 ),
               ),

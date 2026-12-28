@@ -11,6 +11,7 @@ import '../../core/widgets/section_card.dart';
 import '../../core/widgets/status_chip.dart';
 import '../../models/crop_declaration.dart';
 import '../../models/enums.dart';
+import '../../providers/app_actions.dart';
 import '../../providers/auth_controller.dart';
 import '../../providers/data_providers.dart';
 import '../shared/record_breakdown.dart';
@@ -19,6 +20,7 @@ import 'notifications_screen.dart';
 import 'declaration_detail_screen.dart';
 import 'declaration_form_screen.dart';
 import 'logbook_form_screen.dart';
+import 'production_report_sheet.dart';
 
 /// Farmer home: a glanceable summary of declarations, a financial snapshot, the
 /// nearest harvest, and the highest-risk saturation alert.
@@ -145,8 +147,13 @@ class _DashboardBody extends ConsumerWidget {
       (s, d) => s + d.projectedRevenue!,
     );
 
-    // Nearest expected harvest (already sorted by harvest date).
-    final nextHarvest = active.isEmpty ? null : active.first;
+    // Nearest harvest still ahead (the list is sorted by harvest date). A
+    // planting past its date is not "next" — it is overdue, and has its own
+    // card asking the farmer to close it.
+    final now = DateTime.now();
+    final overdue = active.where((d) => d.isHarvestOverdue(now)).toList();
+    final nextHarvest =
+        active.where((d) => !d.isHarvestOverdue(now)).firstOrNull;
 
     void openStanding(String title) => openDeclarationBreakdown(
           context,
@@ -230,7 +237,9 @@ class _DashboardBody extends ConsumerWidget {
               icon: Icons.event,
               color: AppColors.info,
               caption: nextHarvest == null
-                  ? 'no standing planting'
+                  ? overdue.isEmpty
+                      ? 'no standing planting'
+                      : '${overdue.length} overdue, see below'
                   : '${nextHarvest.cropName} • '
                       '${Fmt.dateShort(nextHarvest.expectedHarvestDate)}',
               onTap: nextHarvest == null
@@ -245,6 +254,10 @@ class _DashboardBody extends ConsumerWidget {
             ),
           ],
         ),
+        if (overdue.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          _OverdueHarvests(overdue: overdue),
+        ],
         const SizedBox(height: 16),
         _DueActivities(),
         const SizedBox(height: 16),
@@ -284,6 +297,110 @@ class _ActiveDeclarations extends StatelessWidget {
               onTap: () => Navigator.of(context).push(MaterialPageRoute(
                   builder: (_) => DeclarationDetailScreen(declarationId: d.id))),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Plantings still marked growing after their expected harvest date. Each one
+/// stays open — counted as standing, its calendar asking for work — until the
+/// farmer records the harvest or says the crop was not harvested.
+class _OverdueHarvests extends ConsumerWidget {
+  const _OverdueHarvests({required this.overdue});
+  final List<CropDeclaration> overdue;
+
+  Future<void> _notHarvested(
+      BuildContext context, WidgetRef ref, CropDeclaration d) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.block, color: AppColors.warning),
+        title: Text('${d.cropName} was not harvested?'),
+        content: const Text(
+          'The planting is closed as cancelled and its remaining calendar '
+          'work is skipped. It stops counting toward expected supply. If the '
+          'crop was lost to a calamity, report it under Activity ▸ Incidents '
+          'as well.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Back'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Close planting'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    await ref
+        .read(appActionsProvider)
+        .closePlanting(d, DeclarationStatus.cancelled);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${d.cropName} closed as not harvested.')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    return SectionCard(
+      key: const ValueKey('farmer-overdue-harvests'),
+      title: 'Harvest overdue',
+      subtitle: 'Past the expected harvest date, still marked growing',
+      icon: Icons.history_toggle_off,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final d in overdue) ...[
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: CircleAvatar(
+                backgroundColor: AppColors.warning.withValues(alpha: 0.14),
+                child: const Icon(Icons.agriculture, color: AppColors.warning),
+              ),
+              title: Text('${d.cropName} • ${d.variety}',
+                  style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: Text(
+                  '${Fmt.area(d.areaHa)} • harvest was due '
+                  '${Fmt.dateShort(d.expectedHarvestDate)} '
+                  '(${Fmt.relativeDays(d.expectedHarvestDate)})'),
+              onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) =>
+                      DeclarationDetailScreen(declarationId: d.id))),
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    onPressed: () =>
+                        showProductionReportSheet(context, ref, d),
+                    icon: const Icon(Icons.add_chart, size: 18),
+                    label: const Text('Record harvest'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => _notHarvested(context, ref, d),
+                    child: const Text('Not harvested'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+          ],
+          Text(
+            'Until you close them, these plantings keep counting as growing '
+            'and their unticked calendar work stays open.',
+            style: theme.textTheme.bodySmall
+                ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+          ),
         ],
       ),
     );

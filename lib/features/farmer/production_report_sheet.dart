@@ -116,13 +116,12 @@ class _ProductionReportSheetState
     );
     final actions = ref.read(appActionsProvider);
     await actions.saveProductionReport(report);
-    // Mark the declaration as harvested and preserve the bagsakan it went to.
-    await actions.saveDeclaration(
-      d.copyWith(
-        status: DeclarationStatus.harvested,
-        bagsakanId: resolvedBagsakanId ?? d.bagsakanId,
-      ),
-      regenerateCalendar: false,
+    // Mark the declaration as harvested, preserve the bagsakan it went to, and
+    // retire the calendar work the harvest made moot.
+    await actions.closePlanting(
+      d,
+      DeclarationStatus.harvested,
+      bagsakanId: resolvedBagsakanId,
     );
     if (mounted) Navigator.of(context).pop();
   }

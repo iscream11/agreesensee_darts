@@ -219,8 +219,19 @@ class _CountRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           children: [
-            leading,
-            const Spacer(),
+            // A long status chip ("Verification Rejected") scales down on a
+            // narrow phone instead of pushing the count off the edge.
+            Expanded(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: leading,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
             Text('$count', style: const TextStyle(fontWeight: FontWeight.w800)),
             SizedBox(
               width: 56,
