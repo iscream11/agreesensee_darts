@@ -680,6 +680,16 @@ class AppActions {
         recordedBy: recordedBy,
       );
     }
+    // The harvest makes the remaining calendar work moot, as closePlanting does.
+    final plans = ref.read(plannedActivityRepositoryProvider);
+    for (final l in submission.lines) {
+      final pending = (await plans.forDeclaration(l.declaration.id))
+          .where((a) => a.isPending)
+          .map((a) => a.copyWith(status: PlannedActivityStatus.skipped))
+          .toList();
+      if (pending.isNotEmpty) await plans.saveAll(pending);
+      _refreshCalendar(l.declaration.id);
+    }
     _refreshHarvest(farmerId, [for (final l in submission.lines) l.declaration]);
     return rows;
   }

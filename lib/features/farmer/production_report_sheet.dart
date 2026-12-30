@@ -383,7 +383,7 @@ class _HarvestFormState extends ConsumerState<_HarvestForm> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'Record harvest & drop-off (Gn Bagsak)',
+              'Record harvest & drop-off',
               style: theme.textTheme.titleLarge?.copyWith(
                 fontWeight: FontWeight.w800,
               ),
