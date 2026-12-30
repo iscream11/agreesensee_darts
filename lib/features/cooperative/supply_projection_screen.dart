@@ -291,8 +291,7 @@ class _HarvestCurveCard extends StatelessWidget {
                   color: p.isCongested ? AppColors.riskHigh : AppColors.primary,
                 ),
                 title: Text(
-                  '${p.weekLabel}: ${Fmt.dateShort(p.week.start)} – '
-                  '${Fmt.dateShort(p.week.end)}',
+                  'Week of ${p.weekRangeLabel}',
                 ),
                 subtitle: Text(
                   '${Fmt.tons(p.volumeTons)} • '
@@ -302,7 +301,7 @@ class _HarvestCurveCard extends StatelessWidget {
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => openDeclarationBreakdown(
                   context,
-                  title: '$name harvests, ${p.weekLabel}',
+                  title: '$name harvests, ${p.weekRangeLabel}',
                   scope: p.scope,
                   identity: FarmerIdentity.named,
                 ),

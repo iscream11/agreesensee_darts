@@ -28,7 +28,7 @@ class DeclarationsScreen extends ConsumerWidget {
           MaterialPageRoute(builder: (_) => const DeclarationFormScreen()),
         ),
         icon: const Icon(Icons.add),
-        label: const Text('Declare'),
+        label: const Text('New planting'),
       ),
       body: RefreshIndicator(
         onRefresh: () async => ref.invalidate(declarationsProvider),
@@ -41,7 +41,7 @@ class DeclarationsScreen extends ConsumerWidget {
                 const SizedBox(height: 80),
                 EmptyState(
                   icon: Icons.eco,
-                  title: 'No declarations yet',
+                  title: 'No plantings yet',
                   message:
                       'Declare a crop to start planning and validation.',
                   actionLabel: 'Declare crop',

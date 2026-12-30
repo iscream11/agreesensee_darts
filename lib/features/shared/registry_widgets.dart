@@ -151,19 +151,22 @@ class DataSourceNote extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final demo = ref.watch(isDemoModeProvider);
+    final online = ref.watch(connectivityProvider).valueOrNull ?? true;
+    // Live and online is the normal case: nothing to say. The old note
+    // ("…Supabase. Offline, the last synced copy is shown.") read as an error.
+    if (!demo && online) return const SizedBox.shrink();
     final theme = Theme.of(context);
     return Row(
       children: [
-        Icon(demo ? Icons.phone_android : Icons.cloud_done_outlined,
+        Icon(demo ? Icons.phone_android : Icons.cloud_off_outlined,
             size: 14, color: theme.colorScheme.onSurfaceVariant),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
             demo
-                ? 'Source: on-device demo data (no database connected). '
-                    'Figures are not live municipal records.'
-                : 'Source: AgriSense database (Supabase). Offline, the last '
-                    'synced copy is shown.',
+                ? 'Demo data on this device — not live municipal records.'
+                : 'You are offline. Showing the last copy synced to this '
+                    'phone.',
             style: theme.textTheme.labelSmall
                 ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),

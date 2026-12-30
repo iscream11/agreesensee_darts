@@ -446,7 +446,7 @@ class _OversupplyWatchSection extends ConsumerWidget {
                 ),
               const SizedBox(height: 4),
               Text(
-                'Supply = expected yield of standing (Growing) declarations '
+                'Supply = expected yield of standing (Growing) plantings '
                 'harvesting in the next $days days. Index = supply ÷ demand '
                 'recorded by cooperatives; above '
                 '${(SaturationEngine.highFloor * 100).round()}% is high risk.',

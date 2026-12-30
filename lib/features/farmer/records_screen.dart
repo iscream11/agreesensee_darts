@@ -193,6 +193,8 @@ class _CalamityTab extends ConsumerWidget {
       floatingActionButton: FloatingActionButton.extended(
         heroTag: 'cal-fab',
         backgroundColor: AppColors.danger,
+        // The emergency action must be the most legible button on screen.
+        foregroundColor: Colors.white,
         onPressed: () => Navigator.of(context).push(
             MaterialPageRoute(builder: (_) => const CalamityFormScreen())),
         icon: const Icon(Icons.report),

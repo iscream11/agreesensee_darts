@@ -181,7 +181,7 @@ class _BagsakanAdvisoryBlock extends StatelessWidget {
                   ),
                 ],
                 _CropChipGroup(
-                  label: '✓ Okay magtanom subong (Low supply / Open demand):',
+                  label: '✓ Room to plant now (low supply, open demand):',
                   color: AppColors.success,
                   crops: s.lowSupplyCrops,
                   onTap: open,

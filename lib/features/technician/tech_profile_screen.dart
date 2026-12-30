@@ -61,7 +61,7 @@ class TechProfileScreen extends ConsumerWidget {
                 ),
                 _PermissionItem(
                   text:
-                      'Record farmer crop plantings (Gn Tanom) and harvest deliveries (Gn Bagsak) on behalf of farmers.',
+                      'Record plantings and harvest deliveries on behalf of farmers.',
                 ),
               ],
             ),

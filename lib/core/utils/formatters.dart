@@ -6,6 +6,8 @@ class Fmt {
 
   static final NumberFormat _peso =
       NumberFormat.currency(locale: 'en_PH', symbol: '₱', decimalDigits: 2);
+  static final NumberFormat _pesoWhole =
+      NumberFormat.currency(locale: 'en_PH', symbol: '₱', decimalDigits: 0);
   static final NumberFormat _pesoCompact =
       NumberFormat.compactCurrency(locale: 'en_PH', symbol: '₱');
   static final NumberFormat _decimal = NumberFormat('#,##0.##', 'en_PH');
@@ -18,8 +20,11 @@ class Fmt {
 
   static String peso(num value) => _peso.format(value);
 
-  static String pesoCompact(num value) =>
-      value.abs() >= 100000 ? _pesoCompact.format(value) : _peso.format(value);
+  /// Short money for tiles and lists: ₱14K, ₱87.6K, ₱540K, ₱1.25M; below
+  /// ₱10,000 whole pesos (₱9,000). One list used to mix ₱87,637.80 with ₱540K.
+  static String pesoCompact(num value) => value.abs() >= 10000
+      ? _pesoCompact.format(value)
+      : _pesoWhole.format(value);
 
   static String number(num value) => _decimal.format(value);
 
@@ -69,6 +74,16 @@ class Fmt {
     if (diff == -1) return 'Yesterday';
     if (diff > 1) return 'in $diff days';
     return '${diff.abs()} days ago';
+  }
+
+  /// A Monday-to-Sunday week as people say it: "Feb 8–14", or "Jan 26 – Feb 1"
+  /// across a month. ISO codes ("2027-W06") mean nothing to a farmer.
+  static String weekRange(DateTime start) {
+    final end = start.add(const Duration(days: 6));
+    if (start.month == end.month) {
+      return '${DateFormat('MMM d').format(start)}–${end.day}';
+    }
+    return '${DateFormat('MMM d').format(start)} – ${DateFormat('MMM d').format(end)}';
   }
 
   /// ISO week label such as "2026-W26" used to bucket harvest peaks.

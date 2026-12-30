@@ -640,6 +640,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     AppTextField(
                       key: const ValueKey('reg-first-name'),
                       label: 'First name',
+                      textCapitalization: TextCapitalization.words,
                       controller: _firstName,
                       prefixIcon: Icons.person_outline,
                       helperText:
@@ -653,6 +654,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     AppTextField(
                       key: const ValueKey('reg-middle-name'),
                       label: 'Middle name (optional)',
+                      textCapitalization: TextCapitalization.words,
                       controller: _middleName,
                       prefixIcon: Icons.person_outline,
                       helperText: _applied?.middleName == null
@@ -666,6 +668,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                     AppTextField(
                       key: const ValueKey('reg-last-name'),
                       label: 'Last name',
+                      textCapitalization: TextCapitalization.words,
                       controller: _lastName,
                       prefixIcon: Icons.badge_outlined,
                       helperText: _provenance(
@@ -735,20 +738,17 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                       _VerificationNotice(hasNumber: _hasRsbsa),
                       const SizedBox(height: 20),
                       _SectionLabel('Farm details (optional)'),
-                      AppTextField(
+                      FarmAreaField(
                         key: const ValueKey('reg-farm-area'),
                         label: 'Total farm area (ha)',
                         controller: _farmArea,
-                        prefixIcon: Icons.crop_landscape,
-                        hint: 'e.g. 1.5',
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        inputFormatters: AppTextField.decimal,
                         helperText: _applied == null
                             ? 'Sets up your farm profile so you can declare '
                                 'crops right away. You can add it later.'
                             : _provenance(
-                                _farmArea.text,
+                                _farmAreaValue == null
+                                    ? _farmArea.text
+                                    : _trimNum(_farmAreaValue!),
                                 _applied!.farmAreaHa == null
                                     ? null
                                     : _trimNum(_applied!.farmAreaHa!)),
@@ -757,7 +757,6 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                             ? null
                             : Validators.positiveNumber(v,
                                 field: 'Farm area'),
-                        textInputAction: TextInputAction.next,
                       ),
                       if (_farmAreaValue != null) ...[
                         const SizedBox(height: 14),

@@ -236,6 +236,13 @@ class _RegisterFarmerInterviewSheetState
     }
   }
 
+  /// The typed area in the form a record is filled in with, so 2.0 and 2
+  /// both read as the recorded 2.
+  static String _areaAsRecorded(String text) {
+    final v = double.tryParse(text.replaceAll(',', '').trim());
+    return v == null ? text : _trim(v);
+  }
+
   static String _trim(double v) =>
       v == v.roundToDouble() ? v.toStringAsFixed(0) : '$v';
 
@@ -617,6 +624,7 @@ class _RegisterFarmerInterviewSheetState
                     child: AppTextField(
                       key: const ValueKey('tech-first-name'),
                       label: 'First name',
+                      textCapitalization: TextCapitalization.words,
                       controller: _firstName,
                       prefixIcon: Icons.person_outline,
                       helperText:
@@ -631,6 +639,7 @@ class _RegisterFarmerInterviewSheetState
                     child: AppTextField(
                       key: const ValueKey('tech-last-name'),
                       label: 'Last name',
+                      textCapitalization: TextCapitalization.words,
                       controller: _lastName,
                       helperText: _note(
                           _lastName.text, _filledFrom?.lastNameWithExtension),
@@ -645,6 +654,7 @@ class _RegisterFarmerInterviewSheetState
               AppTextField(
                 key: const ValueKey('tech-middle-name'),
                 label: 'Middle name (optional)',
+                textCapitalization: TextCapitalization.words,
                 controller: _middleName,
                 prefixIcon: Icons.person_outline,
                 helperText: _filledFrom == null
@@ -712,21 +722,18 @@ class _RegisterFarmerInterviewSheetState
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Expanded(
-                    child: AppTextField(
+                    child: FarmAreaField(
                       key: const ValueKey('tech-farm-area'),
                       label: 'Farm area (ha)',
                       controller: _farmArea,
-                      prefixIcon: Icons.crop_landscape,
+                      prefixIcon: null,
                       helperText: _filledFrom == null
                           ? null
                           : _note(
-                              _farmArea.text,
+                              _areaAsRecorded(_farmArea.text),
                               _filledFrom!.farmAreaHa == null
                                   ? null
                                   : _trim(_filledFrom!.farmAreaHa!)),
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      inputFormatters: AppTextField.decimal,
                       validator: (v) =>
                           Validators.positiveNumber(v, field: 'Farm area'),
                       onChanged: (_) {

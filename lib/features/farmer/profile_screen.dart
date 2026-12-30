@@ -80,7 +80,7 @@ class FarmerProfileScreen extends ConsumerWidget {
                 minTileWidth: 96,
                 children: [
                   MetricTile(
-                      label: 'Declarations',
+                      label: 'Plantings',
                       value: '${declarations.length}',
                       icon: Icons.eco),
                   MetricTile(

@@ -22,6 +22,8 @@ class AppTextField extends StatelessWidget {
     this.textInputAction,
     this.helperText,
     this.enabled = true,
+    this.suffixIcon,
+    this.textCapitalization = TextCapitalization.none,
   });
 
   final String label;
@@ -41,6 +43,12 @@ class AppTextField extends StatelessWidget {
   final ValueChanged<String>? onChanged;
   final String? initialValue;
   final TextInputAction? textInputAction;
+
+  /// A control inside the field's end, e.g. the show-password eye.
+  final Widget? suffixIcon;
+
+  /// Keyboard hint, e.g. capital first letters for names.
+  final TextCapitalization textCapitalization;
 
   /// Formatter that allows decimal numeric input only.
   static List<TextInputFormatter> get decimal => [
@@ -68,6 +76,7 @@ class AppTextField extends StatelessWidget {
           inputFormatters: inputFormatters,
           onChanged: onChanged,
           textInputAction: textInputAction,
+          textCapitalization: textCapitalization,
           enabled: enabled,
           decoration: InputDecoration(
             hintText: hint,
@@ -75,6 +84,7 @@ class AppTextField extends StatelessWidget {
             helperMaxLines: 2,
             prefixIcon: prefixIcon == null ? null : Icon(prefixIcon),
             suffixText: suffixText,
+            suffixIcon: suffixIcon,
           ),
         ),
       ],
@@ -147,6 +157,115 @@ class AppDropdown<T> extends StatelessWidget {
           onChanged: onChanged,
         ),
       ],
+    );
+  }
+}
+
+/// An area field in hectares: type the area, or pick it from the list behind
+/// the arrow, which writes it with one decimal (0.5, 3.0).
+///
+/// Bound to a [TextEditingController] like any text field, so a form reads
+/// and validates the area as text, and a value filled in from a record (an
+/// RSBSA lookup, an existing farm) shows as recorded, e.g. 1.25.
+class FarmAreaField extends StatelessWidget {
+  const FarmAreaField({
+    super.key,
+    required this.label,
+    required this.controller,
+    this.prefixIcon = Icons.crop_landscape,
+    this.helperText,
+    this.validator,
+    this.onChanged,
+    this.textInputAction,
+    this.maxHa,
+  });
+
+  final String label;
+  final TextEditingController controller;
+  final IconData? prefixIcon;
+  final String? helperText;
+  final String? Function(String?)? validator;
+  final ValueChanged<String>? onChanged;
+  final TextInputAction? textInputAction;
+  /// When set, only areas up to this are listed, plus this exact area when
+  /// it falls between list steps (e.g. the 0.75 ha of land still free).
+  /// Typing is not limited here; leave that to [validator].
+  final double? maxHa;
+
+  /// 0.1 to 5.0 ha in tenths (where most smallholdings fall), then to
+  /// 10.0 ha in halves.
+  static final List<double> options = [
+    for (var i = 1; i <= 50; i++) i / 10,
+    for (var i = 11; i <= 20; i++) i / 2,
+  ];
+
+  /// How a picked area is written in the field: one decimal, or two for an
+  /// area that needs them (0.75).
+  static String textOf(double ha) {
+    final tenths = ha * 10;
+    return (tenths - tenths.roundToDouble()).abs() < 1e-6
+        ? ha.toStringAsFixed(1)
+        : ha.toStringAsFixed(2);
+  }
+
+  /// How an area is listed in the menu.
+  static String labelOf(double ha) => '${textOf(ha)} ha';
+
+  double? get _current {
+    final v = double.tryParse(controller.text.replaceAll(',', '').trim());
+    return v == null || v <= 0 ? null : v;
+  }
+
+  void _pick(double ha) {
+    final text = textOf(ha);
+    controller.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    onChanged?.call(text);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final current = _current;
+    final max = maxHa;
+    final listed = max == null
+        ? options
+        : [
+            ...options.where((o) => o <= max + 1e-6),
+            if (max > 0 && !options.any((o) => (o - max).abs() < 1e-6)) max,
+          ];
+    final onList = current == null
+        ? null
+        : listed.where((o) => (o - current).abs() < 1e-6).firstOrNull;
+    return AppTextField(
+      label: label,
+      controller: controller,
+      prefixIcon: prefixIcon,
+      hint: 'e.g. 1.5',
+      helperText: helperText,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: AppTextField.decimal,
+      validator: validator,
+      onChanged: onChanged,
+      textInputAction: textInputAction,
+      suffixIcon: PopupMenuButton<double>(
+        tooltip: 'Choose an area',
+        enabled: listed.isNotEmpty,
+        icon: const Icon(Icons.arrow_drop_down),
+        initialValue: onList,
+        constraints: const BoxConstraints(minWidth: 120, maxHeight: 360),
+        onSelected: _pick,
+        itemBuilder: (_) => [
+          for (final ha in listed)
+            PopupMenuItem<double>(
+              value: ha,
+              child: Text(max != null && (ha - max).abs() < 1e-6
+                  ? '${labelOf(ha)} (all available)'
+                  : labelOf(ha)),
+            ),
+        ],
+      ),
     );
   }
 }

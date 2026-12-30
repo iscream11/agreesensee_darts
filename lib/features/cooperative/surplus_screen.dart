@@ -176,11 +176,16 @@ class _CapacitySummary extends StatelessWidget {
                     kind: SaturationListKind.surplus,
                     identity: FarmerIdentity.named,
                   ),
+                  // Red only when there is a surplus: "0 t" is good news.
                   child: _Stat(
-                    label: 'Predicted surplus '
-                        '(${surplus.length} crop${surplus.length == 1 ? '' : 's'}) ›',
+                    label: surplus.isEmpty
+                        ? 'Predicted surplus'
+                        : 'Predicted surplus '
+                            '(${surplus.length} crop${surplus.length == 1 ? '' : 's'})',
                     value: Fmt.tons(totalSurplus),
-                    color: AppColors.riskHigh,
+                    color: totalSurplus > 0
+                        ? AppColors.riskHigh
+                        : AppColors.success,
                   ),
                 ),
               ),

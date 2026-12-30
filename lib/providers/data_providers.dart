@@ -454,24 +454,25 @@ final plannedForDeclarationProvider = FutureProvider.autoDispose
 /// of unticked land preparation would bury the work that is actually due.
 final dueActivitiesProvider =
     FutureProvider.autoDispose<List<PlannedActivity>>((ref) async {
-  final (all, onSchedule) = await (
+  final (all, offSchedule) = await (
     ref.watch(plannedActivitiesProvider.future),
-    ref.watch(_onScheduleDeclarationIdsProvider.future),
+    ref.watch(_offScheduleDeclarationIdsProvider.future),
   ).wait;
   return CropCalendarEngine.dueBy(
-    all.where((a) => onSchedule.contains(a.declarationId)).toList(),
+    all.where((a) => !offSchedule.contains(a.declarationId)).toList(),
     DateTime.now(),
   );
 });
 
-/// Ids of the farmer's plantings that are growing and not past their harvest.
-final _onScheduleDeclarationIdsProvider =
+/// Ids of the farmer's plantings known to be closed or past their harvest.
+/// Work on any other planting — including one not loaded — still counts.
+final _offScheduleDeclarationIdsProvider =
     FutureProvider.autoDispose<Set<String>>((ref) async {
   final declarations = await ref.watch(declarationsProvider.future);
   final now = DateTime.now();
   return {
     for (final d in declarations)
-      if (d.status == DeclarationStatus.active && !d.isHarvestOverdue(now))
+      if (d.status != DeclarationStatus.active || d.isHarvestOverdue(now))
         d.id,
   };
 });
@@ -479,16 +480,16 @@ final _onScheduleDeclarationIdsProvider =
 /// Operations scheduled in the next [7] days, excluding those already due.
 final upcomingActivitiesProvider =
     FutureProvider.autoDispose<List<PlannedActivity>>((ref) async {
-  final (all, onSchedule) = await (
+  final (all, offSchedule) = await (
     ref.watch(plannedActivitiesProvider.future),
-    ref.watch(_onScheduleDeclarationIdsProvider.future),
+    ref.watch(_offScheduleDeclarationIdsProvider.future),
   ).wait;
   final now = DateTime.now();
   final today = DateTime(now.year, now.month, now.day);
   final horizon = today.add(const Duration(days: 7));
   return all
       .where((a) =>
-          onSchedule.contains(a.declarationId) &&
+          !offSchedule.contains(a.declarationId) &&
           a.isPending &&
           a.scheduledOn.isAfter(today) &&
           !a.scheduledOn.isAfter(horizon))

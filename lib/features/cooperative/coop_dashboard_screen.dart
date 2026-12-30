@@ -244,12 +244,18 @@ class _DashboardBody extends StatelessWidget {
               label: 'Projected surplus',
               value: noneRated ? 'Not rated' : Fmt.tons(data.surplusTons),
               icon: Icons.trending_up,
-              color: noneRated ? AppColors.notRated : AppColors.tertiary,
+              color: noneRated
+                  ? AppColors.notRated
+                  : withSurplus.isEmpty
+                      ? AppColors.success
+                      : AppColors.tertiary,
               caption: noneRated
                   ? 'no demand on record to compare'
-                  : 'over recorded demand in '
-                      '${_n(withSurplus.length, 'crop')}'
-                      '${notRated.isEmpty ? '' : '; unrated crops excluded'}',
+                  : (withSurplus.isEmpty
+                          ? 'every rated crop is within recorded demand'
+                          : 'over recorded demand in '
+                              '${_n(withSurplus.length, 'crop')}') +
+                      (notRated.isEmpty ? '' : '; unrated crops excluded'),
               onTap: () => openSaturationList(
                 context,
                 kind: SaturationListKind.surplus,
@@ -483,12 +489,12 @@ class _CongestionRow extends StatelessWidget {
       borderRadius: BorderRadius.circular(8),
       onTap: () => openDeclarationBreakdown(
         context,
-        title: '${p.cropName} harvests, ${p.weekLabel}',
+        title: '${p.cropName} harvests, ${p.weekRangeLabel}',
         scope: p.scope,
         identity: FarmerIdentity.named,
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(vertical: 10),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -497,8 +503,7 @@ class _CongestionRow extends StatelessWidget {
             Expanded(
               child: Text(
                 '${p.cropName}: ${_n(p.farmerCount, 'farmer')} • '
-                '${Fmt.tons(p.volumeTons)} in ${p.weekLabel} '
-                '(${Fmt.dateShort(p.week.start)} – ${Fmt.dateShort(p.week.end)}). '
+                '${Fmt.tons(p.volumeTons)} in the week of ${p.weekRangeLabel}. '
                 'Consider staggering ~${suggestion.suggestedShiftDays} days or '
                 'routing surplus to buy-back.',
                 style: Theme.of(context).textTheme.bodySmall,

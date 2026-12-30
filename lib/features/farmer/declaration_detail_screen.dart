@@ -121,9 +121,9 @@ class _MoreMenu extends ConsumerWidget {
           final ok = await showDialog<bool>(
             context: context,
             builder: (_) => AlertDialog(
-              title: const Text('Delete declaration?'),
+              title: const Text('Delete this planting?'),
               content: const Text(
-                  'This removes the declaration and its crop calendar. Logged '
+                  'This removes the planting and its crop calendar. Logged '
                   'activities and expenses are kept. This cannot be undone.'),
               actions: [
                 TextButton(

@@ -258,6 +258,8 @@ class SupplyLineChart extends StatelessWidget {
             LineChartBarData(
               spots: spots,
               isCurved: true,
+              // A smoothed curve must not dip below 0 t between weeks.
+              preventCurveOverShooting: true,
               barWidth: 3,
               color: AppColors.primary,
               dotData: FlDotData(

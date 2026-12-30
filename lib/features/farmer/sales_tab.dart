@@ -123,7 +123,18 @@ class BagsakanSalesTab extends ConsumerWidget {
                                 overflow: TextOverflow.ellipsis,
                               ),
                               subtitle: Text('Brgy. ${b.barangay}'),
+                              // The theme's buttons are full width; a full-
+                              // width trailing button squeezed the name to one
+                              // letter per line.
                               trailing: FilledButton.tonal(
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 44),
+                                  padding: const EdgeInsets.symmetric(
+                                      horizontal: 14),
+                                  textStyle: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700),
+                                ),
                                 onPressed: () => showBagsakanSaleSheet(
                                   context,
                                   bagsakan: b,

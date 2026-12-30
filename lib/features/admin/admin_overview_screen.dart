@@ -216,7 +216,7 @@ class _CountRow extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(8),
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
+        padding: const EdgeInsets.symmetric(vertical: 12),
         child: Row(
           children: [
             // A long status chip ("Verification Rejected") scales down on a

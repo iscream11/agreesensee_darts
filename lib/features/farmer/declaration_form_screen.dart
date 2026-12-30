@@ -405,7 +405,7 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Declare anyway'),
+            child: const Text('Plant anyway'),
           ),
         ],
       ),
@@ -442,19 +442,19 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
             : 'the bagsakan your technician recorded for you',
         ExpectedBagsakanBasis.declaration => forOther
             ? 'the bagsakan on the farmer\'s latest declaration$since'
-            : 'the bagsakan on your latest declaration$since',
+            : 'the bagsakan on your latest planting$since',
       };
     }
 
     if (_bagsakanId != null && nameOf(_bagsakanId) == null) {
-      return 'The bagsakan saved on this declaration is no longer registered. '
+      return 'The bagsakan saved on this planting is no longer registered. '
           'Choose one, or leave it as "Not decided yet" — the harvest is then '
           'counted at no bagsakan.';
     }
     const counted =
         'so this harvest is counted in that bagsakan\'s expected supply.';
     return switch (_bagsakanSource) {
-      _BagsakanSource.saved => 'As saved on this declaration, $counted',
+      _BagsakanSource.saved => 'As saved on this planting, $counted',
       _BagsakanSource.record =>
         expected != null && expected.bagsakanId == _bagsakanId
             ? 'Pre-filled from ${basis(expected)}, $counted Change it if '
@@ -567,10 +567,10 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(_isEdit
-            ? 'Edit Declaration'
+            ? 'Edit planting'
             : encodingFor != null
-                ? 'Declare Crop • ${encodingFor.fullName}'
-                : 'Declare a Crop'),
+                ? 'New planting • ${encodingFor.fullName}'
+                : 'New planting'),
       ),
       body: Form(
         key: _formKey,
@@ -709,14 +709,11 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
                     children: [
                       areaField(),
                       const SizedBox(height: 14),
-                      AppTextField(
+                      FarmAreaField(
                         key: const ValueKey('declaration-farm-area'),
                         label: 'Total farm area (ha)',
                         controller: _farmArea,
                         prefixIcon: Icons.landscape_outlined,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        inputFormatters: AppTextField.decimal,
                         helperText: '${target.fullName} has no farm on record. '
                             'Enter the whole farm, not only this plot; soil '
                             'type is left blank.',
@@ -802,7 +799,7 @@ class _DeclarationFormScreenState extends ConsumerState<DeclarationFormScreen> {
                       child: CircularProgressIndicator(
                           strokeWidth: 2, color: Colors.white))
                   : const Icon(Icons.check),
-              label: Text(_isEdit ? 'Save Changes' : 'Declare Crop'),
+              label: Text(_isEdit ? 'Save changes' : 'Save planting'),
             ),
             const SizedBox(height: 8),
             Text(
@@ -874,12 +871,11 @@ class _AreaField extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        AppTextField(
+        FarmAreaField(
+          key: const ValueKey('declaration-area'),
           label: 'Area to plant (ha)',
           controller: controller,
-          prefixIcon: Icons.crop_landscape,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: AppTextField.decimal,
+          maxHa: available?.clamp(0, double.infinity).toDouble(),
           validator: (v) {
             final base = Validators.positiveNumber(v, field: 'Area');
             if (base != null) return base;
@@ -888,7 +884,7 @@ class _AreaField extends StatelessWidget {
             if (entered > available + 0.0001) {
               return available <= 0
                   ? 'All of your land is already planted. Harvest or cancel a '
-                      'declaration first.'
+                      'planting first.'
                   : 'You only have ${Fmt.area(available)} left to plant';
             }
             return null;

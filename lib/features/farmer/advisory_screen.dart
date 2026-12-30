@@ -397,7 +397,7 @@ class _HarvestSyncTab extends ConsumerWidget {
 
     void open(HarvestPeak p) => openDeclarationBreakdown(
           context,
-          title: '${p.cropName} harvests, ${p.weekLabel}',
+          title: '${p.cropName} harvests, ${p.weekRangeLabel}',
           scope: p.scope,
           identity: FarmerIdentity.anonymous,
           viewerFarmerId: viewerId,
@@ -424,7 +424,7 @@ class _HarvestSyncTab extends ConsumerWidget {
                           'more farmers harvesting the same crop, and none '
                           'harvests more than the demand recorded for the week '
                           '(all barangays).'
-                      : '${congested.length} upcoming week(s) are congested: '
+                      : '${congested.length == 1 ? '1 upcoming week is' : '${congested.length} upcoming weeks are'} congested: '
                           '$threshold or more farmers harvesting the same crop, '
                           'or more due than the demand recorded for the week. '
                           'Staggering your planting can protect prices.',
@@ -496,7 +496,7 @@ class _SuggestionCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '${s.peak.cropName} • ${s.peak.weekLabel}',
+                      '${s.peak.cropName} • week of ${s.peak.weekRangeLabel}',
                       style: const TextStyle(fontWeight: FontWeight.w800),
                     ),
                     const SizedBox(height: 4),

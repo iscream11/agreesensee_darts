@@ -56,12 +56,17 @@ final routerProvider = Provider<GoRouter>((ref) {
       final auth = ref.read(authControllerProvider);
       final loc = state.matchedLocation;
 
+      final authPages = loc == Routes.login || loc == Routes.register;
+
       if (auth.isLoading) {
+        // A sign-in or sign-up in progress stays on its form, which shows its
+        // own progress, so a failure can be reported there and nothing typed
+        // is lost. Only restoring a session at start-up shows the splash.
+        if (authPages) return null;
         return loc == Routes.splash ? null : Routes.splash;
       }
 
       final loggedIn = auth.isAuthenticated;
-      final authPages = loc == Routes.login || loc == Routes.register;
 
       if (!loggedIn) {
         return authPages ? null : Routes.login;

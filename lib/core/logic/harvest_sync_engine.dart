@@ -48,6 +48,9 @@ class HarvestPeak {
 
   String get weekLabel => Fmt.isoWeekLabel(weekStart);
 
+  /// The week as shown to people, e.g. "Feb 8–14".
+  String get weekRangeLabel => Fmt.weekRange(week.start);
+
   /// Distinct farmers harvesting this crop this week.
   int get farmerCount => supply.farmerCount;
 
@@ -191,7 +194,7 @@ class HarvestSyncEngine {
         suggestedShiftDays: shift,
         alternativeCropIds: crop.companions,
         message:
-            '${peak.cropName} harvests in ${peak.weekLabel}: '
+            '${peak.cropName} harvests in the week of ${peak.weekRangeLabel}: '
             '${peak.congestionReason}. '
             'Stagger planting by ~$shift days, intercrop, or shift to '
             '${crop.companions.map(CropCatalog.nameFor).join(' / ')} to avoid '

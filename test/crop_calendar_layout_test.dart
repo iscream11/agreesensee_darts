@@ -59,6 +59,12 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
+    // Overdue work now has its own heading above the two-week agenda.
+    await tester.scrollUntilVisible(find.textContaining('Overdue ('), 300,
+        scrollable: find.byType(Scrollable).last);
+    expect(find.textContaining('Overdue ('), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('Next 14 days'), 300,
+        scrollable: find.byType(Scrollable).last);
     expect(find.text('Next 14 days'), findsOneWidget);
     expect(find.text('Apply basal fertilizer'), findsWidgets);
     expect(find.text('Skip'), findsWidgets);

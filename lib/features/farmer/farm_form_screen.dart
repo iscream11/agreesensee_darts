@@ -113,12 +113,9 @@ class _FarmFormScreenState extends ConsumerState<FarmFormScreen> {
               onChanged: (v) => setState(() => _barangay = v),
             ),
             const SizedBox(height: 14),
-            AppTextField(
+            FarmAreaField(
               label: 'Total area (ha)',
               controller: _area,
-              prefixIcon: Icons.crop_landscape,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              inputFormatters: AppTextField.decimal,
               validator: (v) =>
                   Validators.positiveNumber(v, field: 'Total area'),
             ),

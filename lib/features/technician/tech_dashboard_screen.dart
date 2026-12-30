@@ -212,7 +212,7 @@ class _FieldQuickActionsCard extends ConsumerWidget {
                 return;
               }
               final picked = await _pickFarmer(
-                  context, 'Select farmer to record planting (Gn Tanom)');
+                  context, 'Select the farmer to add a planting for');
               if (picked != null && context.mounted) {
                 await Navigator.of(context).push(
                   MaterialPageRoute(
@@ -223,7 +223,7 @@ class _FieldQuickActionsCard extends ConsumerWidget {
               }
             },
             icon: const Icon(Icons.grass, size: 18),
-            label: const Text('Record Gn Tanom'),
+            label: const Text('Add planting'),
           ),
           OutlinedButton.icon(
             style: compactOutlined,
@@ -233,13 +233,13 @@ class _FieldQuickActionsCard extends ConsumerWidget {
                 return;
               }
               final picked = await _pickFarmer(
-                  context, 'Select farmer to record harvest (Gn Bagsak)');
+                  context, 'Select the farmer to add a harvest for');
               if (picked != null && context.mounted) {
                 await showRecordPastHarvestSheet(context, ref, farmer: picked);
               }
             },
             icon: const Icon(Icons.local_shipping_outlined, size: 18),
-            label: const Text('Record Gn Bagsak'),
+            label: const Text('Add harvest'),
           ),
         ],
       ),

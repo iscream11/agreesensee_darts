@@ -650,6 +650,16 @@ void main() {
       ]);
 
       await open(tester, DemoSeed.juanId, const RecordsScreen());
+      // Work on a harvested crop is no longer counted as due: it waits in the
+      // collapsed "earlier work" section, still open to late logging.
+      await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('parked-activities')), 300,
+          scrollable: find.byType(Scrollable).last);
+      await tester.tap(find.byKey(const ValueKey('parked-activities')));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+          find.byKey(const ValueKey('activity-plan-3')), 300,
+          scrollable: find.byType(Scrollable).last);
       await tester.tap(find.descendant(
           of: find.byKey(const ValueKey('activity-plan-3')),
           matching: find.text('Add details')));

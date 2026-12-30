@@ -8,6 +8,7 @@ import '../../core/widgets/async_value_view.dart';
 import '../../core/widgets/common_widgets.dart';
 import '../../core/widgets/section_card.dart';
 import '../../models/crop_declaration.dart';
+import '../../models/enums.dart';
 import '../../models/planned_activity.dart';
 import '../../providers/app_actions.dart';
 import '../../providers/core_providers.dart';
@@ -40,7 +41,20 @@ class _CropCalendarScreenState extends ConsumerState<CropCalendarScreen> {
   @override
   Widget build(BuildContext context) {
     final activitiesAsync = ref.watch(plannedActivitiesProvider);
-    final declarations = ref.watch(declarationsProvider).valueOrNull ?? [];
+    final loadedDeclarations = ref.watch(declarationsProvider).valueOrNull;
+    final declarations = loadedDeclarations ?? const <CropDeclaration>[];
+    // Work counts as due only on a planting still on schedule — the same rule
+    // as the home screen. A planting past its harvest date is closed from the
+    // home screen's "Harvest overdue" card, not by ticking months of work.
+    final now = DateTime.now();
+    // Only a planting known to be closed or past its harvest is set aside; an
+    // activity whose planting is not loaded stays visible.
+    final offSchedule = {
+      for (final d in declarations)
+        if (d.status != DeclarationStatus.active || d.isHarvestOverdue(now))
+          d.id,
+    };
+    bool live(PlannedActivity a) => !offSchedule.contains(a.declarationId);
 
     final body = RefreshIndicator(
       onRefresh: () async {
@@ -72,7 +86,11 @@ class _CropCalendarScreenState extends ConsumerState<CropCalendarScreen> {
           }
 
           final pending = all.where((a) => a.isPending).toList();
-          final overdue = pending.where((a) => a.isOverdue()).toList();
+          final livePending = pending.where(live).toList();
+          final overdue = livePending.where((a) => a.isOverdue()).toList()
+            ..sort((a, b) => a.scheduledOn.compareTo(b.scheduledOn));
+          final parked = pending.where((a) => !live(a)).toList()
+            ..sort((a, b) => a.scheduledOn.compareTo(b.scheduledOn));
           final done = all.where((a) => a.isDone).toList()
             ..sort(
               (a, b) => (b.completedOn ?? b.scheduledOn).compareTo(
@@ -82,7 +100,7 @@ class _CropCalendarScreenState extends ConsumerState<CropCalendarScreen> {
           final byDay = CropCalendarEngine.groupByDay([...pending, ...done]);
           final selected = _selectedDay;
           final agenda = selected == null
-              ? _upcoming(pending)
+              ? _upcoming(livePending)
               : (byDay[_dayOf(selected)] ?? const <PlannedActivity>[]);
 
           final month = _MonthGrid(
@@ -100,7 +118,22 @@ class _CropCalendarScreenState extends ConsumerState<CropCalendarScreen> {
                   : d;
             }),
           );
+          TextStyle? heading() => Theme.of(context)
+              .textTheme
+              .titleMedium
+              ?.copyWith(fontWeight: FontWeight.w800);
           final activities = [
+            if (selected == null && overdue.isNotEmpty) ...[
+              Text('Overdue (${overdue.length})', style: heading()),
+              const SizedBox(height: 4),
+              for (final a in overdue)
+                _ActivityTile(
+                  key: ValueKey('activity-${a.id}'),
+                  activity: a,
+                  declaration: _declarationFor(declarations, a),
+                ),
+              const SizedBox(height: 12),
+            ],
             Row(
               children: [
                 Expanded(
@@ -138,6 +171,37 @@ class _CropCalendarScreenState extends ConsumerState<CropCalendarScreen> {
                   activity: a,
                   declaration: _declarationFor(declarations, a),
                 ),
+            // Unticked work on a planting already harvested, closed or past its
+            // harvest: not due any more, but late work can still be logged.
+            if (selected == null && parked.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              Card(
+                margin: EdgeInsets.zero,
+                child: ExpansionTile(
+                  key: const ValueKey('parked-activities'),
+                  shape: const Border(),
+                  collapsedShape: const Border(),
+                  title: Text(
+                    'Earlier work on closed or overdue plantings '
+                    '(${parked.length})',
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    'Not counted as due. Open to log work done late; close an '
+                    'overdue planting from the Home screen.',
+                  ),
+                  childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                  children: [
+                    for (final a in parked)
+                      _ActivityTile(
+                        key: ValueKey('activity-${a.id}'),
+                        activity: a,
+                        declaration: _declarationFor(declarations, a),
+                      ),
+                  ],
+                ),
+              ),
+            ],
             if (selected == null && done.isNotEmpty) ...[
               const SizedBox(height: 12),
               Text(
@@ -203,8 +267,11 @@ class _CropCalendarScreenState extends ConsumerState<CropCalendarScreen> {
   List<PlannedActivity> _upcoming(List<PlannedActivity> pending) {
     final today = _dayOf(DateTime.now());
     final horizon = today.add(const Duration(days: 14));
+    // Today onward only: overdue work has its own heading above.
     return pending
-        .where((a) => !_dayOf(a.scheduledOn).isAfter(horizon))
+        .where((a) =>
+            !_dayOf(a.scheduledOn).isBefore(today) &&
+            !_dayOf(a.scheduledOn).isAfter(horizon))
         .toList()
       ..sort((a, b) => a.scheduledOn.compareTo(b.scheduledOn));
   }

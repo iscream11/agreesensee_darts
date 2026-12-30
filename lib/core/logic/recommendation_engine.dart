@@ -4,6 +4,7 @@ import '../../models/crop_declaration.dart';
 import '../../models/enums.dart';
 import '../../models/farm.dart';
 import '../constants/app_constants.dart';
+import '../utils/formatters.dart';
 import 'saturation_engine.dart';
 import 'scenario_engine.dart';
 import 'suitability_engine.dart';
@@ -464,8 +465,8 @@ class RecommendationEngine {
       parts.add('you have grown it before');
     }
     parts.add(localNetPerHa >= 0
-        ? 'projected net ≈ ₱${localNetPerHa.round()}/ha'
-        : 'projected LOSS ≈ ₱${(-localNetPerHa).round()}/ha at expected yield');
+        ? 'projected net ≈ ${Fmt.pesoCompact(localNetPerHa)}/ha'
+        : 'projected LOSS ≈ ${Fmt.pesoCompact(-localNetPerHa)}/ha at expected yield');
     return '${parts.join(', ')}.';
   }
 }

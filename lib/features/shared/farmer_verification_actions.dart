@@ -105,7 +105,7 @@ class _FarmerVerificationActionsState
           if (pending) ...[
             FilledButton.icon(
               style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 36),
+                  minimumSize: const Size(0, 44),
                   backgroundColor: AppColors.success),
               onPressed: _busy || !canVerify
                   ? null
@@ -116,7 +116,7 @@ class _FarmerVerificationActionsState
             if (canVerify)
               OutlinedButton.icon(
                 style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 36),
+                    minimumSize: const Size(0, 44),
                     foregroundColor: AppColors.danger),
                 onPressed:
                     _busy ? null : () => _set(AccountVerification.rejected),

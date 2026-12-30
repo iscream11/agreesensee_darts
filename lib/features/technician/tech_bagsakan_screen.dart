@@ -229,7 +229,6 @@ class _BagsakanSummaryCard extends StatelessWidget {
       icon: Icons.storefront,
       trailing: IconButton(
         tooltip: 'Edit Bagsakan & Demand',
-        visualDensity: VisualDensity.compact,
         icon: const Icon(Icons.edit_outlined, size: 18),
         onPressed: onEdit,
       ),
@@ -281,7 +280,7 @@ class _BagsakanSummaryCard extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Okay magtanom subong (low supply vs. demand): '
+                      'Room to plant now (low supply vs. demand): '
                       '${lowCrops.map((c) => '${c.cropName} (${Fmt.weightTons(c.remainingDemandTons)} needed)').join(', ')}',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: AppColors.success,

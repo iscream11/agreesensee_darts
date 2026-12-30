@@ -75,10 +75,13 @@ class _AdminFarmersScreenState extends ConsumerState<AdminFarmersScreen> {
                   onChanged: (v) => setState(() => _query = v),
                 ),
                 const SizedBox(height: 10),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
+                // One scrollable row: wrapped, four chips took a quarter
+                // of a phone screen before the first farmer.
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    spacing: 8,
+                    children: [
                     for (final v in AccountVerification.values)
                       FilterChip(
                         label: Text('${v.label} '
@@ -87,7 +90,8 @@ class _AdminFarmersScreenState extends ConsumerState<AdminFarmersScreen> {
                         onSelected: (_) => setState(() =>
                             _verification = _verification == v ? null : v),
                       ),
-                  ],
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 6),
                 DropdownButton<String?>(

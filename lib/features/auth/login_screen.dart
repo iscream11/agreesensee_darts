@@ -119,8 +119,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    const _LoginSaturatedCropsTicker(),
                     if (AppConfig.quickDemoLogin) ...[
                       const SizedBox(height: 16),
                       _QuickDemoCard(busy: _submitting, onPick: _quickSignIn),
@@ -139,22 +137,21 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     AppTextField(
                       label: 'Password',
                       controller: _password,
-                      hint: '••••••••',
+                      // Dots as the hint looked like a password already typed.
+                      hint: 'Enter your password',
                       prefixIcon: Icons.lock_outline,
                       obscureText: _obscure,
                       validator: Validators.password,
                       textInputAction: TextInputAction.done,
-                    ),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: TextButton(
+                      suffixIcon: IconButton(
+                        tooltip: _obscure ? 'Show password' : 'Hide password',
                         onPressed: () => setState(() => _obscure = !_obscure),
-                        child: Text(
-                          _obscure ? 'Show password' : 'Hide password',
-                        ),
+                        icon: Icon(_obscure
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined),
                       ),
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 20),
                     FilledButton(
                       onPressed: _submitting ? null : _submit,
                       child: _submitting
@@ -184,6 +181,11 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       ],
                     ),
                     if (isDemo) _DemoAccountsCard(onPick: _fillDemo),
+                    // Market data is not what anyone opens a sign-in page for:
+                    // it sits below the form instead of between the title and
+                    // the fields.
+                    const SizedBox(height: 16),
+                    const _LoginSaturatedCropsTicker(),
                   ],
                 ),
               ),
@@ -499,7 +501,7 @@ class _LoginSaturatedCropsTickerState
                             Text(
                               [
                                 if (highCount > 0)
-                                  '$highCount crop(s) oversupplied, '
+                                  '$highCount ${highCount == 1 ? 'crop' : 'crops'} oversupplied, '
                                       '$moderateCount near balance'
                                 else if (ratedCount > 0)
                                   'No rated crop is oversupplied'

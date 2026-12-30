@@ -151,7 +151,7 @@ class _ProductionReportSheetState
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Record harvest & drop-off (Gn Bagsak)',
+              Text('Record harvest & drop-off',
                   style: Theme.of(context)
                       .textTheme
                       .titleLarge

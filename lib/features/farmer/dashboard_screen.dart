@@ -46,7 +46,7 @@ class FarmerDashboardScreen extends ConsumerWidget {
               title: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Magandang araw,',
+                  Text('Good day,',
                       style: Theme.of(context).textTheme.bodySmall),
                   Row(
                     children: [
@@ -91,7 +91,7 @@ class FarmerDashboardScreen extends ConsumerWidget {
             ),
             SliverToBoxAdapter(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
                 child: AsyncValueView(
                   value: declarations,
                   onRetry: () => ref.invalidate(declarationsProvider),
@@ -114,7 +114,7 @@ class FarmerDashboardScreen extends ConsumerWidget {
           MaterialPageRoute(builder: (_) => const DeclarationFormScreen()),
         ),
         icon: const Icon(Icons.add),
-        label: const Text('Declare Crop'),
+        label: const Text('New planting'),
       ),
     );
   }
@@ -168,11 +168,11 @@ class _DashboardBody extends ConsumerWidget {
         padding: const EdgeInsets.only(top: 60),
         child: EmptyState(
           icon: Icons.eco,
-          title: 'No crop declarations yet',
+          title: 'No plantings yet',
           message:
-              'Declare what you plan to plant so AgriSense can forecast supply, '
+              'Add what you plan to plant so AgriSense can forecast supply, '
               'check market saturation, and recommend the best strategy.',
-          actionLabel: 'Declare your first crop',
+          actionLabel: 'Add your first planting',
           onAction: () => Navigator.of(context).push(MaterialPageRoute(
               builder: (_) => const DeclarationFormScreen())),
         ),
@@ -188,12 +188,16 @@ class _DashboardBody extends ConsumerWidget {
           children: [
             MetricTile(
               key: const ValueKey('farmer-tile-growing'),
-              label: 'Growing now',
-              value: '${active.length}',
+              // Overdue plantings are still standing, but they are not
+              // "growing now" — say so beside the count instead of hiding it.
+              label: overdue.isEmpty ? 'Growing now' : 'On schedule',
+              value: '${active.length - overdue.length}',
               icon: Icons.eco,
-              caption: harvested > 0
-                  ? '$harvested harvested on record'
-                  : 'none harvested yet',
+              caption: overdue.isNotEmpty
+                  ? '${overdue.length} overdue • $harvested harvested'
+                  : harvested > 0
+                      ? '$harvested harvested on record'
+                      : 'none harvested yet',
               onTap: () => openStanding('Your standing plantings'),
             ),
             MetricTile(
@@ -261,7 +265,13 @@ class _DashboardBody extends ConsumerWidget {
         const SizedBox(height: 16),
         _DueActivities(),
         const SizedBox(height: 16),
-        _ActiveDeclarations(active: active.take(3).toList()),
+        // Plantings already listed under "Harvest overdue" are not repeated.
+        _ActiveDeclarations(
+          active: active
+              .where((d) => !d.isHarvestOverdue(now))
+              .take(3)
+              .toList(),
+        ),
         const SizedBox(height: 16),
         _TechnicianCard(),
       ],
@@ -277,7 +287,7 @@ class _ActiveDeclarations extends StatelessWidget {
   Widget build(BuildContext context) {
     if (active.isEmpty) return const SizedBox.shrink();
     return SectionCard(
-      title: 'Active declarations',
+      title: 'Your plantings',
       icon: Icons.eco,
       child: Column(
         children: [
@@ -377,18 +387,29 @@ class _OverdueHarvests extends ConsumerWidget {
             Row(
               children: [
                 Expanded(
-                  child: FilledButton.tonalIcon(
+                  child: FilledButton.tonal(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      textStyle: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w700),
+                    ),
                     onPressed: () =>
                         showProductionReportSheet(context, ref, d),
-                    icon: const Icon(Icons.add_chart, size: 18),
-                    label: const Text('Record harvest'),
+                    child: const Text('Record harvest', maxLines: 1),
                   ),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      textStyle: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w600),
+                    ),
                     onPressed: () => _notHarvested(context, ref, d),
-                    child: const Text('Not harvested'),
+                    child: const Text('Not harvested', maxLines: 1),
                   ),
                 ),
               ],

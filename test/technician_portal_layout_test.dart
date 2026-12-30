@@ -90,7 +90,7 @@ void main() {
     Navigator.of(tester.element(find.byType(TechFarmersScreen))).pop();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Record Gn Bagsak').first);
+    await tester.tap(find.text('Add harvest').first);
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });

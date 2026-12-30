@@ -177,7 +177,7 @@ class _RecordHarvestInterviewSheetState
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Record Harvest & Drop-off (Gn Bagsak)',
+              Text('Record harvest & drop-off',
                   style: theme.textTheme.titleLarge
                       ?.copyWith(fontWeight: FontWeight.w800)),
               const SizedBox(height: 4),
@@ -208,13 +208,10 @@ class _RecordHarvestInterviewSheetState
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Expanded(
-                      child: AppTextField(
+                      child: FarmAreaField(
                         label: 'Farm area (ha)',
                         controller: _newFarmArea,
-                        prefixIcon: Icons.crop_landscape,
-                        keyboardType: const TextInputType.numberWithOptions(
-                            decimal: true),
-                        inputFormatters: AppTextField.decimal,
+                        prefixIcon: null,
                         validator: (v) =>
                             Validators.positiveNumber(v, field: 'Farm area'),
                       ),

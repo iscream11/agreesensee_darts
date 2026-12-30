@@ -147,10 +147,13 @@ class _TechFarmersScreenState extends ConsumerState<TechFarmersScreen> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
+                // One scrollable row: wrapped, four chips took a quarter
+                // of a phone screen before the first farmer.
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    spacing: 8,
+                    children: [
                     for (final v in AccountVerification.values)
                       FilterChip(
                         avatar: Icon(v.icon, size: 16),
@@ -160,7 +163,8 @@ class _TechFarmersScreenState extends ConsumerState<TechFarmersScreen> {
                         onSelected: (_) => setState(() => _verificationFilter =
                             _verificationFilter == v ? null : v),
                       ),
-                  ],
+                    ],
+                  ),
                 ),
                 const SizedBox(height: 12),
                 if (filtered.isEmpty)
@@ -325,7 +329,7 @@ class _FarmerRosterCard extends ConsumerWidget {
                     expectedBagsakan != null
                         ? 'Expected drop-off: ${expectedBagsakan.name}'
                         : 'Expected drop-off: Not recorded yet',
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.labelMedium
                         ?.copyWith(fontWeight: FontWeight.w700),
@@ -362,57 +366,29 @@ class _FarmerRosterCard extends ConsumerWidget {
               ),
             ],
             const Divider(height: 18),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
+            // Two rows of two at most, each at least 44 dp tall — four
+            // wrapped buttons used to stack into a card taller than the screen.
+            Row(
               children: [
-                FilledButton.icon(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 38),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
-                    textStyle: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                  onPressed: () => openFarmerWorkspace(context, farmer),
-                  icon: const Icon(Icons.open_in_new, size: 16),
-                  label: const Text('Manage as Farmer'),
-                ),
-                FilledButton.tonalIcon(
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 38),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
-                    textStyle: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
-                  onPressed: () => Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          DeclarationFormScreen(targetFarmer: farmer),
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      textStyle: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w700),
                     ),
+                    onPressed: () => openFarmerWorkspace(context, farmer),
+                    icon: const Icon(Icons.open_in_new, size: 16),
+                    label: const Text('Manage as farmer',
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
                   ),
-                  icon: const Icon(Icons.grass, size: 16),
-                  label: const Text('Record Gn Tanom'),
                 ),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, 38),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 8),
-                    textStyle: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w600),
-                  ),
-                  onPressed: () =>
-                      showRecordPastHarvestSheet(context, ref, farmer: farmer),
-                  icon: const Icon(Icons.local_shipping_outlined, size: 16),
-                  label: const Text('Record Gn Bagsak'),
-                ),
+                const SizedBox(width: 8),
                 TextButton.icon(
                   style: TextButton.styleFrom(
-                    minimumSize: const Size(0, 38),
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 10, vertical: 8),
+                    minimumSize: const Size(0, 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
                   ),
                   onPressed: () => _showFarmerHistoryModal(
                     context,
@@ -423,6 +399,46 @@ class _FarmerRosterCard extends ConsumerWidget {
                   ),
                   icon: const Icon(Icons.history, size: 16),
                   label: const Text('Records'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      textStyle: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w700),
+                    ),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) =>
+                            DeclarationFormScreen(targetFarmer: farmer),
+                      ),
+                    ),
+                    icon: const Icon(Icons.grass, size: 16),
+                    label: const Text('Add planting',
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      textStyle: const TextStyle(
+                          fontSize: 13, fontWeight: FontWeight.w600),
+                    ),
+                    onPressed: () => showRecordPastHarvestSheet(context, ref,
+                        farmer: farmer),
+                    icon: const Icon(Icons.local_shipping_outlined, size: 16),
+                    label: const Text('Add harvest',
+                        maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
                 ),
               ],
             ),
