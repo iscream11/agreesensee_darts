@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../core/constants/app_constants.dart';
 import '../core/logic/available_yield.dart';
 import '../core/logic/calamity_review.dart';
+import '../core/logic/harvest_submission.dart';
 import '../core/logic/crop_calendar_engine.dart';
 import '../core/media/photo_service.dart';
 import '../core/utils/id_gen.dart';
@@ -147,6 +148,24 @@ class AppActions {
   Future<void> saveExpense(Expense expense) async {
     await ref.read(expenseRepositoryProvider).save(expense);
     _refreshLedger(expense.declarationId);
+  }
+
+  /// Saves several expenses (one per ticked category) and refreshes the ledger
+  /// once. Rows are upserted by id, so saving the same list again after a
+  /// partial failure fills in what is missing without repeating what went
+  /// through. Stops at the first failure and rethrows it.
+  Future<void> saveExpenses(List<Expense> expenses) async {
+    if (expenses.isEmpty) return;
+    final repo = ref.read(expenseRepositoryProvider);
+    try {
+      for (final expense in expenses) {
+        await repo.save(expense);
+      }
+    } finally {
+      for (final id in {for (final x in expenses) x.declarationId}) {
+        _refreshLedger(id);
+      }
+    }
   }
 
   Future<void> deleteExpense(Expense expense) async {
@@ -554,7 +573,7 @@ class AppActions {
     required String farmerId,
     required String bagsakanId,
     required DateTime soldOn,
-    required Map<String, double> quantities,
+    required Map<String, SaleLine> quantities,
   }) async {
     final repo = ref.read(bagsakanSaleRepositoryProvider);
     final current = ref.read(currentProfileProvider);
@@ -599,7 +618,88 @@ class AppActions {
     ref.invalidate(bagsakanSalesForFarmerProvider(farmerId));
     ref.invalidate(bagsakanSalesAtProvider(bagsakanId));
     ref.invalidate(availableYieldProvider(farmerId));
+    ref.invalidate(allBagsakanSalesProvider);
+    ref.invalidate(bagsakanSaturationProvider);
+    for (final id in {for (final r in rows) r.declarationId}) {
+      ref.invalidate(salesForDeclarationProvider(id));
+    }
     return rows;
+  }
+
+  /// Records a harvest and everything sold from it, all or nothing: the harvest
+  /// report for each planting that has none yet (its yield and loss, entered
+  /// once), then every sale with its own quantity, price, outlet and date.
+  ///
+  /// Live, the `record_harvest` function does it in one transaction and checks
+  /// sold + lost against the yield at that moment; [saleGroupId] makes a retry
+  /// return the first recording instead of selling again. In offline demo mode
+  /// the same rules run here against the device store. Throws [SaleRejected]
+  /// for anything the rules refuse.
+  Future<List<BagsakanSale>> recordHarvest({
+    required String saleGroupId,
+    required HarvestSubmission submission,
+  }) async {
+    final problem = submission.problem(DateTime.now());
+    if (problem != null) throw SaleRejected(problem);
+
+    final repo = ref.read(bagsakanSaleRepositoryProvider);
+    final current = ref.read(currentProfileProvider);
+    final recordedBy =
+        current != null && current.id != submission.farmerId ? current.id : null;
+    final farmerId = submission.farmerId;
+
+    final List<BagsakanSale> rows;
+    if (repo.isDemo) {
+      final existing = await repo.forFarmer(farmerId);
+      final already =
+          existing.where((s) => s.saleGroupId == saleGroupId).toList();
+      if (already.isNotEmpty) {
+        rows = already;
+      } else {
+        final outcome = submission.build(
+          saleGroupId: saleGroupId,
+          newId: IdGen.uuid,
+          recordedBy: recordedBy,
+        );
+        for (final r in outcome.reports) {
+          await ref.read(productionRepositoryProvider).save(r);
+        }
+        for (final d in outcome.declarations) {
+          await ref.read(declarationRepositoryProvider).save(d);
+        }
+        await repo.storeLocally(outcome.sales);
+        rows = outcome.sales;
+      }
+    } else {
+      rows = await repo.recordHarvestLive(
+        saleGroupId: saleGroupId,
+        farmerId: farmerId,
+        harvestDate: submission.harvestDate,
+        lines: submission.toRpcLines(),
+        notes: submission.notes,
+        recordedBy: recordedBy,
+      );
+    }
+    _refreshHarvest(farmerId, [for (final l in submission.lines) l.declaration]);
+    return rows;
+  }
+
+  void _refreshHarvest(String farmerId, List<CropDeclaration> declarations) {
+    ref.invalidate(productionReportsProvider);
+    ref.invalidate(allProductionReportsProvider);
+    ref.invalidate(productionForFarmerProvider(farmerId));
+    ref.invalidate(declarationsForFarmerProvider(farmerId));
+    ref.invalidate(allDeclarationsProvider);
+    ref.invalidate(allBagsakanSalesProvider);
+    ref.invalidate(bagsakanSalesForFarmerProvider(farmerId));
+    ref.invalidate(availableYieldProvider(farmerId));
+    ref.invalidate(expectedBagsakanInfoForFarmerProvider(farmerId));
+    ref.invalidate(bagsakanSaturationProvider);
+    for (final d in declarations) {
+      ref.invalidate(productionForDeclarationProvider(d.id));
+      ref.invalidate(salesForDeclarationProvider(d.id));
+      ref.invalidate(expensesForDeclarationProvider(d.id));
+    }
   }
 
   // ── Bagsakans (Technician / MAO only) ────────────────────────────────────
@@ -848,6 +948,41 @@ class AppActions {
       createdAt: DateTime.now(),
     );
     await saveProductionReport(report);
+
+    // The interview's harvest is also one sale of what was left after losses,
+    // so it counts everywhere sales do (the farmer's stock, the bagsakan's
+    // deliveries, revenue). On a database without migration 011 the report
+    // stands alone and that migration turns it into a sale later.
+    final soldKg = actualYieldKg - lossKg;
+    if (soldKg > 0 && actualPricePerKg > 0) {
+      try {
+        await recordHarvest(
+          saleGroupId: IdGen.uuid(),
+          submission: HarvestSubmission(
+            farmerId: farmer.id,
+            harvestDate: harvestedOn,
+            lines: [
+              HarvestLine(
+                declaration: declaration,
+                existingReport: report,
+                sales: [
+                  SaleDraft(
+                    quantityKg: soldKg,
+                    pricePerKg: actualPricePerKg,
+                    channel: channel,
+                    bagsakanId: bagsakanId,
+                    buyerName: report.buyerName,
+                    soldOn: harvestedOn,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        );
+      } on SaleRejected catch (e) {
+        if (!e.message.contains('missing the harvest sales update')) rethrow;
+      }
+    }
 
     // Update the farmer's usual bagsakan so next cropping period defaults
     // here — only when this is their most recent delivery on record (so

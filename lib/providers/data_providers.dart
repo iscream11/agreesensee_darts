@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/constants/app_constants.dart';
 import '../core/logic/available_yield.dart';
+import '../core/logic/bagsakan_deliveries.dart';
 import '../core/logic/calamity_review.dart';
 import '../core/logic/crop_calendar_engine.dart';
 import '../core/logic/harvest_sync_engine.dart';
@@ -333,6 +334,32 @@ final bagsakanSalesForFarmerProvider = FutureProvider.autoDispose
   return ref.watch(bagsakanSaleRepositoryProvider).forFarmer(farmerId);
 });
 
+/// Every sale recorded municipality-wide: what each bagsakan received and at
+/// what price.
+final allBagsakanSalesProvider =
+    FutureProvider.autoDispose<List<BagsakanSale>>((ref) async {
+  return ref.watch(bagsakanSaleRepositoryProvider).all();
+});
+
+/// Sales recorded from one planting's harvest.
+final salesForDeclarationProvider = FutureProvider.autoDispose
+    .family<List<BagsakanSale>, String>((ref, declarationId) async {
+  return ref
+      .watch(bagsakanSaleRepositoryProvider)
+      .forDeclaration(declarationId);
+});
+
+/// Harvest reports as deliveries to bagsakans: one per bagsakan a harvest was
+/// sold at, from its sales (see [bagsakanDeliveries]). Feeds every per-bagsakan
+/// supply-versus-demand figure, so each sale updates the bagsakan it was made
+/// at.
+final bagsakanDeliveriesProvider =
+    FutureProvider.autoDispose<List<ProductionReport>>((ref) async {
+  final reports = await ref.watch(allProductionReportsProvider.future);
+  final sales = await ref.watch(allBagsakanSalesProvider.future);
+  return bagsakanDeliveries(reports: reports, sales: sales);
+});
+
 /// Sales recorded at one bagsakan, newest first.
 final bagsakanSalesAtProvider = FutureProvider.autoDispose
     .family<List<BagsakanSale>, String>((ref, bagsakanId) async {
@@ -399,7 +426,7 @@ final bagsakanSaturationProvider =
     FutureProvider.autoDispose<List<BagsakanSaturationSummary>>((ref) async {
   final bagsakans = await ref.watch(bagsakansProvider.future);
   final declarations = await ref.watch(allDeclarationsProvider.future);
-  final reports = await ref.watch(allProductionReportsProvider.future);
+  final reports = await ref.watch(bagsakanDeliveriesProvider.future);
   final farmers = await ref.watch(allFarmersProvider.future);
   final window = ref.watch(saturationWindowProvider);
   return SaturationEngine.forBagsakans(
@@ -418,7 +445,7 @@ final unroutedSupplyProvider =
     FutureProvider.autoDispose<List<CropDeclaration>>((ref) async {
   final bagsakans = await ref.watch(bagsakansProvider.future);
   final declarations = await ref.watch(allDeclarationsProvider.future);
-  final reports = await ref.watch(allProductionReportsProvider.future);
+  final reports = await ref.watch(bagsakanDeliveriesProvider.future);
   final farmers = await ref.watch(allFarmersProvider.future);
   return SaturationEngine.unroutedSupply(
     bagsakans: bagsakans,

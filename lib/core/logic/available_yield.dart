@@ -16,6 +16,13 @@ class SaleRejected implements Exception {
   String toString() => message;
 }
 
+/// Kilograms of one crop sold, and the price per kg they brought.
+class SaleLine {
+  const SaleLine({required this.kg, required this.pricePerKg});
+  final double kg;
+  final double pricePerKg;
+}
+
 /// One harvested planting and how much of it is left to sell.
 class YieldLot {
   const YieldLot({
@@ -165,7 +172,7 @@ class AvailableYield {
     required String saleGroupId,
     required String bagsakanId,
     required DateTime soldOn,
-    required Map<String, double> quantities,
+    required Map<String, SaleLine> quantities,
     required String Function() newId,
     String? recordedBy,
     DateTime? now,
@@ -182,13 +189,17 @@ class AvailableYield {
       throw const SaleRejected('The sale date cannot be in the future.');
     }
     for (final e in quantities.entries) {
-      final problem = problemWith(e.key, e.value);
+      final problem = problemWith(e.key, e.value.kg);
       if (problem != null) throw SaleRejected('$problem.');
+      if (e.value.pricePerKg.isNaN || e.value.pricePerKg <= 0) {
+        throw SaleRejected(
+            'Enter a selling price above 0 for ${CropCatalog.nameFor(e.key)}.');
+      }
     }
 
     final rows = <BagsakanSale>[];
     for (final e in quantities.entries) {
-      var left = e.value;
+      var left = e.value.kg;
       for (final lot in byCrop[e.key]!.lots) {
         if (left <= _epsilon) break;
         if (lot.remainingKg <= _epsilon) continue;
@@ -202,6 +213,7 @@ class AvailableYield {
             declarationId: lot.declarationId,
             cropId: e.key,
             quantityKg: take,
+            pricePerKg: e.value.pricePerKg,
             soldOn: soldOn,
             recordedBy: recordedBy,
             createdAt: now ?? DateTime.now(),

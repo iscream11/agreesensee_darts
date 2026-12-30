@@ -11,6 +11,7 @@ import '../../models/bagsakan_sale.dart';
 import '../../providers/auth_controller.dart';
 import '../../providers/data_providers.dart';
 import '../shared/bagsakan_sale_sheet.dart';
+import 'production_report_sheet.dart';
 
 /// The farmer's harvest stock and where it was sold.
 ///
@@ -51,6 +52,14 @@ class BagsakanSalesTab extends ConsumerWidget {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
             children: [
+              FilledButton.icon(
+                key: const ValueKey('sales-record-harvest'),
+                onPressed: () =>
+                    showHarvestSalesSheet(context, farmerId: farmer.id),
+                icon: const Icon(Icons.add_chart),
+                label: const Text('Record harvest & sales'),
+              ),
+              const SizedBox(height: 14),
               SectionCard(
                 title: 'Available yield',
                 subtitle: 'Harvested minus losses and sales, in kg',

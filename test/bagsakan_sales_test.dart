@@ -79,6 +79,11 @@ void main() {
     sales: sales,
   );
 
+  // Every crop sold at ₱30/kg.
+  Map<String, SaleLine> lines(Map<String, double> kgs) => {
+    for (final e in kgs.entries) e.key: SaleLine(kg: e.value, pricePerKg: 30),
+  };
+
   var n = 0;
   String newId() => 'sale-${n++}';
 
@@ -97,7 +102,7 @@ void main() {
         saleGroupId: 'g1',
         bagsakanId: hubA.id,
         soldOn: DateTime(2026, 9, 2),
-        quantities: {'eggplant': 20},
+        quantities: lines({'eggplant': 20}),
         newId: newId,
       );
       final atHubB = stockAfter(atHubA);
@@ -127,7 +132,7 @@ void main() {
             saleGroupId: 'g',
             bagsakanId: hubA.id,
             soldOn: DateTime(2026, 9, 2),
-            quantities: q,
+            quantities: lines(q),
             newId: newId,
           );
           return null;
@@ -152,7 +157,7 @@ void main() {
           saleGroupId: 'g',
           bagsakanId: hubA.id,
           soldOn: DateTime.now().add(const Duration(days: 2)),
-          quantities: {'eggplant': 5},
+          quantities: lines({'eggplant': 5}),
           newId: newId,
         ),
         throwsA(isA<SaleRejected>()),
@@ -174,7 +179,7 @@ void main() {
         saleGroupId: 'g',
         bagsakanId: hubA.id,
         soldOn: DateTime(2026, 10, 2),
-        quantities: {'eggplant': 20},
+        quantities: lines({'eggplant': 20}),
         newId: newId,
       );
       expect(
@@ -215,7 +220,7 @@ void main() {
           farmerId: farmer,
           bagsakanId: hub,
           soldOn: DateTime(2026, 9, 2),
-          quantities: q,
+          quantities: lines(q),
         );
 
     Future<double> available(String crop) async => (await container.read(
@@ -266,7 +271,15 @@ void main() {
         final container = ProviderContainer(
           overrides: [sharedPreferencesProvider.overrideWithValue(prefs)],
         );
-        addTearDown(container.dispose);
+        addTearDown(() {
+          // Riverpod can throw "Future already completed" while disposing a
+          // provider that finished under the test's fake clock.
+          try {
+            container.dispose();
+          } on StateError {
+            // ignored on purpose
+          }
+        });
         await tester.runAsync(() async {
           for (final d in declarations) {
             await container.read(declarationRepositoryProvider).save(d);
@@ -331,6 +344,13 @@ void main() {
         );
 
         await tester.enterText(qty, '20');
+        await tester.enterText(
+          find.descendant(
+            of: find.byKey(const ValueKey('sale-price-eggplant')),
+            matching: find.byType(TextFormField),
+          ),
+          '30',
+        );
         await tester.pump();
         expect(find.text('After this sale: 30 kg left'), findsOneWidget);
         await tester.runAsync(() async {

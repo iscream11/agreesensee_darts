@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../core/cache/local_cache.dart';
 import '../core/logic/available_yield.dart';
+import '../core/logic/harvest_submission.dart';
 import '../core/utils/parsing.dart';
 import '../models/bagsakan.dart';
 import '../models/bagsakan_sale.dart';
@@ -359,6 +360,11 @@ class BagsakanSaleRepository extends SyncedRepository<BagsakanSale> {
 
   static const _rpc = 'record_bagsakan_sales';
 
+  Future<List<BagsakanSale>> all() => fetchAll(orderBy: 'sold_on');
+
+  Future<List<BagsakanSale>> forDeclaration(String declarationId) => fetchAll(
+      column: 'declaration_id', equals: declarationId, orderBy: 'sold_on');
+
   Future<List<BagsakanSale>> forFarmer(String farmerId) =>
       fetchAll(column: 'farmer_id', equals: farmerId, orderBy: 'sold_on');
 
@@ -378,32 +384,61 @@ class BagsakanSaleRepository extends SyncedRepository<BagsakanSale> {
     required String farmerId,
     required String bagsakanId,
     required DateTime soldOn,
-    required Map<String, double> quantities,
+    required Map<String, SaleLine> quantities,
     String? recordedBy,
-  }) async {
-    final List<dynamic> data;
-    try {
-      final result = await client!.rpc(_rpc, params: {
+  }) =>
+      _callRpc(_rpc, {
         'p_farmer_id': farmerId,
         'p_bagsakan_id': bagsakanId,
         'p_sold_on': dateOnlyToWire(soldOn),
         'p_items': [
           for (final e in quantities.entries)
-            {'crop_id': e.key, 'quantity_kg': e.value},
+            {
+              'crop_id': e.key,
+              'quantity_kg': e.value.kg,
+              'price_per_kg': e.value.pricePerKg,
+            },
         ],
         'p_recorded_by': recordedBy,
         'p_sale_group_id': saleGroupId,
       });
+
+  /// Records a harvest and its sales on the server in one transaction
+  /// (`record_harvest`, migration 011). [lines] is the JSON the function reads;
+  /// see [HarvestSubmission.toRpcLines]. Errors are as for [recordLive].
+  Future<List<BagsakanSale>> recordHarvestLive({
+    required String saleGroupId,
+    required String farmerId,
+    required DateTime harvestDate,
+    required List<Map<String, dynamic>> lines,
+    String? notes,
+    String? recordedBy,
+  }) =>
+      _callRpc('record_harvest', {
+        'p_farmer_id': farmerId,
+        'p_harvest_date': dateOnlyToWire(harvestDate),
+        'p_lines': lines,
+        'p_notes': notes,
+        'p_recorded_by': recordedBy,
+        'p_sale_group_id': saleGroupId,
+      });
+
+  Future<List<BagsakanSale>> _callRpc(
+      String function, Map<String, dynamic> params) async {
+    final List<dynamic> data;
+    try {
+      final result = await client!.rpc(function, params: params);
       data = result is List ? result : (result == null ? const [] : [result]);
     } on PostgrestException catch (e) {
       // P0001: the function's own refusal, already worded for the farmer.
       if (e.code == 'P0001') throw SaleRejected(e.message);
-      // The function or table is not on the server: migration 010 is pending.
+      // The function or table is not on the server: a migration is pending.
       if (e.code == 'PGRST202' || e.code == '42883' || e.code == '42P01' ||
-          e.code == 'PGRST205') {
+          e.code == 'PGRST205' || e.code == '42703') {
         throw const SaleRejected(
-            'The database is missing the bagsakan sales update. Apply '
-            'supabase/migrations/010_bagsakan_sales.sql, then try again.');
+            'The database is missing the harvest sales update. Apply '
+            'supabase/migrations/010_bagsakan_sales.sql and '
+            'supabase/migrations/011_harvest_sales.sql, then try again.');
       }
       throw RepositoryWriteException(table: table, cause: e);
     } on Object catch (e) {

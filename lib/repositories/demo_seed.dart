@@ -2,6 +2,7 @@ import '../core/cache/local_cache.dart';
 import '../core/constants/app_constants.dart';
 import '../core/utils/provisional_reference.dart';
 import '../models/bagsakan.dart';
+import '../models/bagsakan_sale.dart';
 import '../models/calamity_report.dart';
 import '../models/cooperative.dart';
 import '../models/crop_declaration.dart';
@@ -846,6 +847,31 @@ class DemoSeed {
     await cache.writeList('expenses', expenses.map((e) => e.toMap()).toList());
     await cache.writeList(
         'production_reports', productionReports.map((e) => e.toMap()).toList());
+    // Each seeded harvest is one sale of what was left after losses — what
+    // migration 011 does for a live harvest report — so its stock starts at
+    // zero and its bagsakan delivery counts through the sales ledger.
+    final cropOf = {for (final d in declarations) d.id: d.cropId};
+    final sales = [
+      for (final r in productionReports)
+        if (r.actualYieldKg - r.lossKg > 0 && cropOf[r.declarationId] != null)
+          BagsakanSale(
+            id: 'sale-${r.id}',
+            saleGroupId: 'sale-${r.id}',
+            farmerId: r.farmerId,
+            bagsakanId: r.bagsakanId,
+            declarationId: r.declarationId,
+            cropId: cropOf[r.declarationId]!,
+            quantityKg: r.actualYieldKg - r.lossKg,
+            pricePerKg: r.actualPricePerKg,
+            channel: r.soldToChannel,
+            buyerName: r.buyerName,
+            soldOn: r.harvestedOn,
+            recordedBy: r.recordedBy,
+            createdAt: r.createdAt,
+          ),
+    ];
+    await cache.writeList(
+        'bagsakan_sales', sales.map((e) => e.toMap()).toList());
     await cache.writeList(
         'logbook_entries', logs.map((e) => e.toMap()).toList());
     await cache.writeList(

@@ -14,6 +14,7 @@ import '../../core/widgets/metric_tile.dart';
 import '../../core/widgets/section_card.dart';
 import '../../core/widgets/status_chip.dart';
 import '../../data/market_dataset.dart';
+import '../../models/bagsakan_sale.dart';
 import '../../models/crop_declaration.dart';
 import '../../models/enums.dart';
 import '../../models/expense.dart';
@@ -791,7 +792,8 @@ class _ExpensesCard extends ConsumerWidget {
                 child: ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(e.category.icon, color: AppColors.secondary),
-                  title: Text(e.description,
+                  title: Text(
+                      e.description.isEmpty ? e.category.label : e.description,
                       style: const TextStyle(fontWeight: FontWeight.w600)),
                   subtitle: Text(
                       '${e.category.label} • ${Fmt.dateShort(e.incurredOn)}'),
@@ -818,6 +820,13 @@ class _HarvestTab extends ConsumerWidget {
         ref.watch(productionForDeclarationProvider(declaration.id));
     final expensesAsync =
         ref.watch(expensesForDeclarationProvider(declaration.id));
+    final sales =
+        ref.watch(salesForDeclarationProvider(declaration.id)).valueOrNull ??
+            const <BagsakanSale>[];
+    final bagsakanNames = {
+      for (final b in ref.watch(bagsakansProvider).valueOrNull ?? const [])
+        b.id: b.name,
+    };
 
     return AsyncValueView(
       value: reportAsync,
@@ -859,7 +868,10 @@ class _HarvestTab extends ConsumerWidget {
               report: report,
               areaHa: declaration.areaHa,
               expenses: expenses,
+              sales: sales,
             );
+            final soldKg = sales.fold<double>(0, (s, x) => s + x.quantityKg);
+            final remainingKg = report.actualYieldKg - report.lossKg - soldKg;
             return ListView(
               padding: const EdgeInsets.all(16),
               children: [
@@ -872,7 +884,7 @@ class _HarvestTab extends ConsumerWidget {
                           label: 'Actual yield',
                           value: Fmt.weightKg(report.actualYieldKg)),
                       InfoRow(
-                          label: 'Actual price',
+                          label: sales.isEmpty ? 'Actual price' : 'Average price',
                           value: '${Fmt.peso(report.actualPricePerKg)}/kg'),
                       InfoRow(
                           label: 'Harvested on',
@@ -881,14 +893,65 @@ class _HarvestTab extends ConsumerWidget {
                         InfoRow(
                             label: 'Recorded loss',
                             value: Fmt.weightKg(report.lossKg)),
-                      InfoRow(
-                          label: 'Sold to',
-                          value: report.soldToChannel.label),
-                      if (report.buyerName != null)
-                        InfoRow(label: 'Buyer', value: report.buyerName!),
+                      if (sales.isEmpty) ...[
+                        InfoRow(
+                            label: 'Sold to',
+                            value: report.soldToChannel.label),
+                        if (report.buyerName != null)
+                          InfoRow(label: 'Buyer', value: report.buyerName!),
+                      ] else ...[
+                        InfoRow(label: 'Sold', value: Fmt.weightKg(soldKg)),
+                        InfoRow(
+                            key: const ValueKey('harvest-remaining-kg'),
+                            label: 'Remaining',
+                            value: Fmt.weightKg(remainingKg < 0 ? 0 : remainingKg)),
+                        InfoRow(
+                            label: 'Sales revenue',
+                            value: Fmt.peso(realized.revenue)),
+                      ],
                     ],
                   ),
                 ),
+                if (sales.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  SectionCard(
+                    title: 'Sales',
+                    icon: Icons.receipt_long_outlined,
+                    child: Column(
+                      children: [
+                        for (final s in sales)
+                          ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(
+                              '${Fmt.weightKg(s.quantityKg)}'
+                              '${s.pricePerKg == null ? '' : ' × ${Fmt.peso(s.pricePerKg!)}/kg'}',
+                              style: const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                            subtitle: Text(
+                              '${s.bagsakanId != null ? bagsakanNames[s.bagsakanId] ?? 'Bagsakan' : s.channel.label}'
+                              ' • ${Fmt.dateShort(s.soldOn)}',
+                            ),
+                            trailing: Text(
+                              s.pricePerKg == null ? '' : Fmt.peso(s.amount),
+                              style: const TextStyle(fontWeight: FontWeight.w700),
+                            ),
+                          ),
+                        if (remainingKg > 1e-6)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              key: const ValueKey('harvest-record-another'),
+                              onPressed: () => showProductionReportSheet(
+                                  context, ref, declaration),
+                              icon: const Icon(Icons.add),
+                              label: const Text('Record another sale'),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 _ForecastCard(result: realized, isActual: true),
                 const SizedBox(height: 12),

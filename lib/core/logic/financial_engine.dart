@@ -1,3 +1,4 @@
+import '../../models/bagsakan_sale.dart';
 import '../../models/expense.dart';
 import '../../models/production_report.dart';
 
@@ -94,12 +95,22 @@ class FinancialEngine {
   }
 
   /// Realized post-harvest P&L from an actual production report + logged costs.
+  ///
+  /// With [sales], revenue is what was actually sold: each sale's kilograms
+  /// times its own price, so unsold stock and losses earn nothing and a harvest
+  /// sold in parts at different prices is not valued at one of them. The yield
+  /// and price used for break-even are then the kilograms sold and their
+  /// weighted average price. Without sales (a report from before sales were
+  /// kept) it is the whole yield at the report's single price, as before.
   static FinancialResult realized({
     required ProductionReport report,
     required double areaHa,
     required List<Expense> expenses,
-  }) =>
-      FinancialResult(
+    List<BagsakanSale> sales = const [],
+  }) {
+    final priced = sales.where((s) => s.pricePerKg != null).toList();
+    if (priced.isEmpty) {
+      return FinancialResult(
         revenue: report.actualRevenue,
         totalExpenses: totalOf(expenses),
         expensesByCategory: _byCategory(expenses),
@@ -108,4 +119,17 @@ class FinancialEngine {
         areaHa: areaHa,
         isActual: true,
       );
+    }
+    final soldKg = priced.fold<double>(0, (s, x) => s + x.quantityKg);
+    final revenue = priced.fold<double>(0, (s, x) => s + x.amount);
+    return FinancialResult(
+      revenue: revenue,
+      totalExpenses: totalOf(expenses),
+      expensesByCategory: _byCategory(expenses),
+      yieldKg: soldKg,
+      pricePerKg: soldKg <= 0 ? 0 : revenue / soldKg,
+      areaHa: areaHa,
+      isActual: true,
+    );
+  }
 }

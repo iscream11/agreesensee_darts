@@ -5,6 +5,7 @@ import '../../core/logic/available_yield.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/utils/formatters.dart';
 import '../../core/utils/id_gen.dart';
+import '../../core/utils/validators.dart';
 import '../../core/widgets/form_fields.dart';
 import '../../models/bagsakan.dart';
 import '../../models/profile.dart';
@@ -79,6 +80,12 @@ class _BagsakanSaleSheetState extends ConsumerState<BagsakanSaleSheet> {
   TextEditingController _controllerFor(String cropId) =>
       _controllers.putIfAbsent(cropId, TextEditingController.new);
 
+  TextEditingController _priceFor(String cropId) =>
+      _controllerFor('price:$cropId');
+
+  double? _price(String cropId) =>
+      double.tryParse(_priceFor(cropId).text.replaceAll(',', '').trim());
+
   double? _quantity(String cropId) =>
       double.tryParse(_controllerFor(cropId).text.replaceAll(',', '').trim());
 
@@ -102,6 +109,7 @@ class _BagsakanSaleSheetState extends ConsumerState<BagsakanSaleSheet> {
       } else {
         _checked.remove(cropId);
         _controllerFor(cropId).clear();
+        _priceFor(cropId).clear();
       }
     });
   }
@@ -120,7 +128,11 @@ class _BagsakanSaleSheetState extends ConsumerState<BagsakanSaleSheet> {
 
     final quantities = {
       for (final cropId in stock.allCrops.map((c) => c.cropId))
-        if (_checked.contains(cropId)) cropId: _quantity(cropId)!,
+        if (_checked.contains(cropId))
+          cropId: SaleLine(
+            kg: _quantity(cropId)!,
+            pricePerKg: _price(cropId) ?? 0,
+          ),
     };
     setState(() {
       _saving = true;
@@ -235,6 +247,7 @@ class _BagsakanSaleSheetState extends ConsumerState<BagsakanSaleSheet> {
                         stock: stock,
                         checked: _checked,
                         controllerFor: _controllerFor,
+                        priceControllerFor: _priceFor,
                         quantityOf: _quantity,
                         onToggle: _toggle,
                         onEdited: () => setState(() => _error = null),
@@ -285,6 +298,7 @@ class _StockForm extends StatelessWidget {
     required this.stock,
     required this.checked,
     required this.controllerFor,
+    required this.priceControllerFor,
     required this.quantityOf,
     required this.onToggle,
     required this.onEdited,
@@ -296,6 +310,7 @@ class _StockForm extends StatelessWidget {
   final AvailableYield stock;
   final Set<String> checked;
   final TextEditingController Function(String cropId) controllerFor;
+  final TextEditingController Function(String cropId) priceControllerFor;
   final double? Function(String cropId) quantityOf;
   final void Function(String cropId, bool on) onToggle;
   final VoidCallback onEdited;
@@ -346,6 +361,7 @@ class _StockForm extends StatelessWidget {
             stock: c,
             checked: checked.contains(c.cropId),
             controller: controllerFor(c.cropId),
+            priceController: priceControllerFor(c.cropId),
             quantity: quantityOf(c.cropId),
             validator: (_) => stock.problemWith(c.cropId, quantityOf(c.cropId)),
             onToggle: (on) => onToggle(c.cropId, on),
@@ -398,6 +414,7 @@ class _CropLine extends StatelessWidget {
     required this.stock,
     required this.checked,
     required this.controller,
+    required this.priceController,
     required this.quantity,
     required this.validator,
     required this.onToggle,
@@ -407,6 +424,7 @@ class _CropLine extends StatelessWidget {
   final CropStock stock;
   final bool checked;
   final TextEditingController controller;
+  final TextEditingController priceController;
   final double? quantity;
   final String? Function(String?) validator;
   final ValueChanged<bool> onToggle;
@@ -454,21 +472,40 @@ class _CropLine extends StatelessWidget {
           if (checked)
             Padding(
               padding: const EdgeInsets.only(left: 40, bottom: 8),
-              child: AppTextField(
-                key: ValueKey('sale-qty-${stock.cropId}'),
-                label: 'Quantity sold (kg)',
-                controller: controller,
-                prefixIcon: Icons.scale,
-                suffixText: 'kg',
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
-                ),
-                inputFormatters: AppTextField.decimal,
-                validator: validator,
-                onChanged: (_) => onEdited(),
-                helperText: left != null && left >= 0
-                    ? 'After this sale: ${_kg(left)} left'
-                    : null,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  AppTextField(
+                    key: ValueKey('sale-qty-${stock.cropId}'),
+                    label: 'Quantity sold (kg)',
+                    controller: controller,
+                    prefixIcon: Icons.scale,
+                    suffixText: 'kg',
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: AppTextField.decimal,
+                    validator: validator,
+                    onChanged: (_) => onEdited(),
+                    helperText: left != null && left >= 0
+                        ? 'After this sale: ${_kg(left)} left'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  AppTextField(
+                    key: ValueKey('sale-price-${stock.cropId}'),
+                    label: 'Selling price (₱/kg)',
+                    controller: priceController,
+                    prefixIcon: Icons.sell_outlined,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    inputFormatters: AppTextField.decimal,
+                    validator: (v) =>
+                        Validators.positiveNumber(v, field: 'Price'),
+                    onChanged: (_) => onEdited(),
+                  ),
+                ],
               ),
             ),
         ],
